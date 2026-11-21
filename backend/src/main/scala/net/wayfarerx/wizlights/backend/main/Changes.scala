@@ -21,6 +21,7 @@ package main
 import zio.{IO, ZIO}
 
 import model.*
+import protocol.*
 
 /**
  * Base trait for changes detected on a device.
@@ -95,6 +96,44 @@ private object Changes:
   object Settings:
 
     /**
+     * Creates a settings change from a first beat payload.
+     *
+     * @param payload   The first beat payload.
+     * @param timestamp The timestamp when the device change was observed.
+     * @return A settings change if the payload is valid.
+     */
+    def from(payload: FirstBeatResponsePayload, timestamp: Long): IO[IllegalArgumentException, Settings] =
+      make(
+        payload.mac,
+        timestamp,
+        payload.homeId,
+        payload.roomId,
+        payload.moduleName,
+        payload.fwVersion,
+        payload.groupId,
+        payload.typeId
+      )
+
+    /**
+     * Creates a settings change from a getSystemConfig payload.
+     *
+     * @param payload   The getSystemConfig payload.
+     * @param timestamp The timestamp when the device change was observed.
+     * @return A settings change if the payload is valid.
+     */
+    def from(payload: GetSystemConfigResponsePayload, timestamp: Long): IO[IllegalArgumentException, Settings] =
+      make(
+        payload.mac,
+        timestamp,
+        payload.homeId,
+        payload.roomId,
+        payload.moduleName,
+        payload.fwVersion,
+        payload.groupId,
+        payload.typeId
+      )
+
+    /**
      * Creates a settings change from raw response payload components.
      *
      * @param macAddress  The MAC address of the device.
@@ -167,6 +206,55 @@ private object Changes:
    * Factory for pilot changes.
    */
   object Pilot:
+
+    /**
+     * Creates a pilot change from a getPilot payload.
+     *
+     * @param payload   The getPilot payload.
+     * @param timestamp The timestamp when the device change was observed.
+     * @return A pilot change if the payload is valid.
+     */
+    def from(payload: GetPilotResponsePayload, timestamp: Long): IO[IllegalArgumentException, Pilot] =
+      make(
+        payload.mac,
+        timestamp,
+        payload.rssi,
+        payload.state,
+        payload.dimming,
+        payload.sceneId,
+        payload.speed,
+        payload.temp,
+        payload.r,
+        payload.g,
+        payload.b,
+        payload.c,
+        payload.w
+      )
+
+    /**
+     * Creates a pilot change from a syncPilot payload, which is attributed to "sync" if it names no source.
+     *
+     * @param payload   The syncPilot payload.
+     * @param timestamp The timestamp when the device change was observed.
+     * @return A pilot change if the payload is valid.
+     */
+    def from(payload: SyncPilotResponsePayload, timestamp: Long): IO[IllegalArgumentException, Pilot] =
+      make(
+        payload.mac,
+        timestamp,
+        payload.rssi,
+        payload.state,
+        payload.dimming,
+        payload.sceneId,
+        payload.speed,
+        payload.temp,
+        payload.r,
+        payload.g,
+        payload.b,
+        payload.c,
+        payload.w,
+        payload.src.orElse(Some("sync"))
+      )
 
     /**
      * Creates a pilot change from raw response payload components.

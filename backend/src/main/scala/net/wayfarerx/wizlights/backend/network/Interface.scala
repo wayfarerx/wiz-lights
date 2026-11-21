@@ -41,4 +41,4 @@ private[network] case class Interface(
   lazy val key: (String, InetAddress, Int) = (macAddress, ipAddress, prefixLength)
 
   /** The MAC address and IP address of this interface. */
-  lazy val macAndIpAddresses: (String, String) = macAddress -> ipAddress.getHostAddress
+  lazy val macAndIpAddresses: (String, String) = (macAddress, ipAddress.getHostAddress)

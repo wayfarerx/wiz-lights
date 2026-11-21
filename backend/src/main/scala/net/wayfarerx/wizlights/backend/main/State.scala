@@ -95,6 +95,28 @@ private case class State(
   }
 
   /**
+   * Returns true if the settings of this device were never read or are older than the maximum settings age.
+   *
+   * @param now The current time.
+   */
+  def settingsStale(now: Long): Boolean =
+    settingsUpdatedAt.forall(_ <= now - State.SettingsMaxAgeMillis)
+
+  /**
+   * Returns true if this controller should (re-)register with this device.
+   *
+   * Registration is due if it never happened or has aged past the cutoff, or if either end of it changed address.
+   *
+   * @param cutoff  The time at or before which a registration is considered due for renewal.
+   * @param localIp The IP address of the local interface that currently reaches this device, if known.
+   */
+  def needsRegistration(cutoff: Long, localIp: Option[String]): Boolean =
+    val expired = registration.forall(_ <= cutoff)
+    val deviceMoved = inetAddress.isDefined && registeredIp != inetAddress
+    val controllerMoved = localIp.exists(ip => registeredLocalIp.exists(_ != ip))
+    expired || deviceMoved || controllerMoved
+
+  /**
    * Merges a set of changes into this device.
    *
    * @param inetAddress The internet address the changes originated from.
@@ -345,3 +367,11 @@ private case class State(
       )
     }
   )
+
+/**
+ * Constants for device states.
+ */
+private object State:
+
+  /** The age after which device settings are read again (one hour). */
+  val SettingsMaxAgeMillis: Long = 3_600_000L

@@ -21,76 +21,66 @@ package main
 import java.util.concurrent.atomic.AtomicInteger
 
 import zio.{Fiber, Ref, UIO, ZIO}
+
 import model.*
 
+import Invocation.Phase
+
 /**
- * An invocation that tracks the target device's response.
+ * A single request to a single device that is waiting for its response.
  *
- * @param id        The ID of this invocation.
- * @param createdAt The time this invocation was created at.
- * @param targetRef The reference to the optional target.
- * @param fiberRef  The reference to the optional managing fiber.
- * @param update    The optional update that can complete this invocation.
+ * @param id       The correlation ID sent with the request.
+ * @param target   The MAC address of the device the request was sent to.
+ * @param issuedAt The time the request was issued.
+ * @param method   The method of the request.
+ * @param update   The update the request carries, if any.
+ * @param phase    The reference to the lifecycle phase of this invocation.
  */
 private final class Invocation private(
   val id: Int,
-  val createdAt: Long,
-  targetRef: Ref[Option[MacAddress]],
-  fiberRef: Ref[Option[Fiber[Nothing, Unit]]],
-  update: Option[Update],
-  val method: Option[String] = None
+  val target: MacAddress,
+  val issuedAt: Long,
+  val method: String,
+  val update: Option[Update],
+  phase: Ref[Phase]
 ):
 
-  /** Returns the address of the device that this invocation targets. */
-  def target: UIO[Option[MacAddress]] = targetRef.get
-
-  /**
-   * Returns true if the specified MAC address is currently targeted.
-   *
-   * @param macAddress The MAC address to check for targeting.
-   */
-  def contains(macAddress: MacAddress): UIO[Boolean] = target.map(_.contains(macAddress))
-
-  /** Returns true if this invocation has an associated update. */
+  /** Returns true if this invocation carries an update. */
   def hasUpdate: Boolean = update.isDefined
 
-  /**
-   * Binds the managing fiber to this invocation so it can be interrupted when completed or cancelled.
-   *
-   * @param fiber The fiber executing the retry loop for this invocation.
-   */
-  def bind(fiber: Fiber[Nothing, Unit]): UIO[Unit] =
-    targetRef.get.flatMap {
-      case Some(_) => fiberRef.set(Some(fiber))
-      case None => fiber.interrupt.unit
-    }
+  /** Returns true if this invocation has not yet been completed or cancelled. */
+  def isActive: UIO[Boolean] = phase.get.map(_ != Phase.Finished)
 
   /**
-   * Cancels this invocation, clearing its target and interrupting any active retry fiber.
+   * Attaches the fiber that sends this invocation, interrupting it right away if this invocation already finished.
+   *
+   * @param fiber The fiber that sends and retries this invocation.
    */
-  def cancel: UIO[Unit] = for
-    _ <- targetRef.set(None)
-    maybeFiber <- fiberRef.getAndSet(None)
-    _ <- maybeFiber.fold(ZIO.unit)(_.interrupt.unit)
-  yield ()
+  def attach(fiber: Fiber[Nothing, Unit]): UIO[Unit] =
+    phase.modify {
+      case Phase.Finished => fiber.interrupt.unit -> Phase.Finished
+      case _ => ZIO.unit -> Phase.Running(fiber)
+    }.flatten
+
+  /** Cancels this invocation and interrupts its fiber. */
+  def cancel: UIO[Unit] = finish.unit
 
   /**
-   * Completes this invocation for the specified MAC address.
+   * Completes this invocation if the specified device is its target.
    *
-   * @param macAddress The MAC address to remove from this invocation.
-   * @return Some(update) if this invocation targeted the specified MAC address, or None if it did not.
+   * @param macAddress The MAC address of the device that responded.
+   * @return True if this call completed the invocation.
    */
-  def complete(macAddress: MacAddress): UIO[Option[Option[Update]]] = for
-    (res, wasTarget) <- targetRef.modify {
-      case Some(target) if target == macAddress =>
-        (Some(update), true) -> None
-      case other =>
-        (None, false) -> other
+  def complete(macAddress: MacAddress): UIO[Boolean] =
+    if macAddress == target then finish else ZIO.succeed(false)
+
+  /** Marks this invocation finished and interrupts its fiber, returning true if it was still active. */
+  private def finish: UIO[Boolean] =
+    phase.getAndSet(Phase.Finished).flatMap {
+      case Phase.Running(fiber) => fiber.interrupt.as(true)
+      case Phase.Pending => ZIO.succeed(true)
+      case Phase.Finished => ZIO.succeed(false)
     }
-    _ <- if wasTarget then
-      fiberRef.getAndSet(None).flatMap(_.fold(ZIO.unit)(_.interrupt.unit))
-    else ZIO.unit
-  yield res
 
 /**
  * Factory for invocations.
@@ -105,24 +95,36 @@ private object Invocation:
    *
    * @param target The MAC address of the device that is being invoked.
    * @param now    The current time.
-   * @param update The optional update associated with the invocation.
-   * @param method The optional request method associated with the invocation.
+   * @param method The method of the request.
+   * @param update The update the request carries, if any.
    * @return A new invocation.
    */
-  def make(
-    target: MacAddress,
-    now: Long,
-    update: Option[Update] = None,
-    method: Option[String] = None
-  ): UIO[Invocation] = for
+  def make(target: MacAddress, now: Long, method: String, update: Option[Update]): UIO[Invocation] = for
     id <- nextId
-    targetRef <- Ref.make[Option[MacAddress]](Some(target))
-    fiberRef <- Ref.make[Option[Fiber[Nothing, Unit]]](None)
-  yield Invocation(id, now, targetRef, fiberRef, update, method)
+    phase <- Ref.make[Phase](Phase.Pending)
+  yield Invocation(id, target, now, method, update, phase)
 
-  /** Generates the next available invocation ID. */
+  /** Generates the next available invocation ID, which is always positive. */
   private def nextId: UIO[Int] =
     ZIO.succeed(ids.incrementAndGet & Int.MaxValue).flatMap {
       case 0 => nextId
       case nonZero => ZIO.succeed(nonZero)
     }
+
+  /**
+   * The lifecycle phases of an invocation.
+   */
+  enum Phase:
+
+    /** Created, but its fiber has not been attached yet. */
+    case Pending
+
+    /**
+     * Being sent and retried.
+     *
+     * @param fiber The fiber that sends and retries the invocation.
+     */
+    case Running(fiber: Fiber[Nothing, Unit])
+
+    /** Completed or cancelled. */
+    case Finished
