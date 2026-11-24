@@ -246,7 +246,7 @@ private final class Receiver(
   private def onSetPilot(inetAddress: InetAddress, id: Option[Int], payload: SetPilotResponsePayload): UIO[Unit] = for
     macAddress <- resolve(inetAddress, id)
     now <- clock.millis
-    _ <- ZIO.foreachDiscard(macAddress) { macAddress =>
+    _ <- ZIO.foreachDiscard[Any, Nothing, MacAddress](macAddress) { macAddress =>
       dispatcher.complete(id, macAddress).flatMap {
         case Completion.Answered(Some(update), _) if payload.success =>
           store.snapshot.map(_.get(macAddress)).flatMap {
@@ -275,7 +275,7 @@ private final class Receiver(
     for
       now <- clock.millis
       macAddress <- resolve(inetAddress, id)
-      _ <- ZIO.foreachDiscard(macAddress) { macAddress =>
+      _ <- ZIO.foreachDiscard[Any, Nothing, MacAddress](macAddress) { macAddress =>
         dispatcher.complete(id, macAddress) *>
           store.touch(macAddress, now) *>
           ZIO.when(method == SetPilotMethod)(dispatcher.reconcile(macAddress))

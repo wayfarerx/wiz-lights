@@ -243,8 +243,7 @@ private final class Dispatcher private(
     _ <- ZIO.logWarning(s"Request timed out for ${invocation.target}: $request.")
     _ <-
       if invocation.hasUpdate then reconcile(invocation.target)
-      else if request.method == GetPilotMethod then store.disconnect(invocation.target)
-      else ZIO.unit
+      else store.disconnect(invocation.target).when(request.method == GetPilotMethod)
   yield ()
 
 /**
