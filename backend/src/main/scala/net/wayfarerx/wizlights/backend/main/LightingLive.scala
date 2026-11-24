@@ -168,10 +168,11 @@ object LightingLive:
     store <- Devices.make
     dispatcher <- Dispatcher.make(configuration.retryBackoffs.map(Duration.fromScala), store, network, clock)
     registrar = Registrar(Duration.fromScala(configuration.registrationTtl), store, dispatcher, network, clock)
-    receiver = Receiver(store, dispatcher, registrar, network, clock)
+    receiver = Receiver(Duration.fromScala(configuration.settingsMaxAge), store, dispatcher, registrar, network, clock)
     housekeeper = Housekeeper(
       Duration.fromScala(configuration.discoveryInterval),
       Duration.fromScala(configuration.purgeTimeout),
+      Duration.fromScala(configuration.settingsMaxAge),
       configuration.knownDevices,
       store,
       dispatcher,

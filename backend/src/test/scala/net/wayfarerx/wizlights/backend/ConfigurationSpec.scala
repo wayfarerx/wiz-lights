@@ -41,6 +41,7 @@ object ConfigurationSpec extends ZIOSpecDefault:
         config.refreshInterval == Configuration.DefaultRefreshInterval,
         config.registrationTtl == Configuration.DefaultRegistrationTtl,
         config.purgeTimeout == Configuration.DefaultPurgeTimeout,
+        config.settingsMaxAge == Configuration.DefaultSettingsMaxAge,
         config.retryBackoffs == Configuration.DefaultRetryBackoffs,
         config.knownDevices == Configuration.DefaultKnownDevices
       )
@@ -60,6 +61,7 @@ object ConfigurationSpec extends ZIOSpecDefault:
           refreshInterval = 15.seconds,
           registrationTtl = 2.minutes,
           purgeTimeout = 1.minute,
+          settingsMaxAge = 30.minutes,
           retryBackoffs = customBackoffs,
           knownDevices = customDevices
         )
@@ -71,15 +73,16 @@ object ConfigurationSpec extends ZIOSpecDefault:
         config.refreshInterval == 15.seconds,
         config.registrationTtl == 2.minutes,
         config.purgeTimeout == 1.minute,
+        config.settingsMaxAge == 30.minutes,
         config.retryBackoffs == customBackoffs,
         config.knownDevices == customDevices.toSet,
         config == config,
         config.hashCode == config.hashCode,
         config.toString.contains("Configuration"),
         config match
-          case Configuration(iw, cp, lp, di, ri, rt, pt, rb, kd) =>
+          case Configuration(iw, cp, lp, di, ri, rt, pt, sm, rb, kd) =>
             iw == 1000 && cp == 12345 && lp == 12346 &&
-              di == 10.seconds && ri == 15.seconds && rt == 2.minutes && pt == 1.minute &&
+              di == 10.seconds && ri == 15.seconds && rt == 2.minutes && pt == 1.minute && sm == 30.minutes &&
               rb == customBackoffs && kd == customDevices.toSet
       )
     },
@@ -131,6 +134,13 @@ object ConfigurationSpec extends ZIOSpecDefault:
       for
         zero <- Configuration.make(purgeTimeout = Duration.Zero).exit
         negative <- Configuration.make(purgeTimeout = -1.second).exit
+      yield assert(zero)(fails(isSubtype[IllegalArgumentException](anything))) &&
+        assert(negative)(fails(isSubtype[IllegalArgumentException](anything)))
+    },
+    test("reject invalid settings max ages") {
+      for
+        zero <- Configuration.make(settingsMaxAge = Duration.Zero).exit
+        negative <- Configuration.make(settingsMaxAge = -1.second).exit
       yield assert(zero)(fails(isSubtype[IllegalArgumentException](anything))) &&
         assert(negative)(fails(isSubtype[IllegalArgumentException](anything)))
     },

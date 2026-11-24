@@ -36,6 +36,7 @@ import protocol.*
  *
  * @param discoveryInterval The time between discovery attempts.
  * @param purgeTimeout      The time after which a silent device is forgotten.
+ * @param settingsMaxAge    The age after which device settings are read again.
  * @param knownDevices      The IP addresses of devices that broadcasts do not reach.
  * @param store             The known devices.
  * @param dispatcher        The dispatcher that sends requests to devices.
@@ -46,6 +47,7 @@ import protocol.*
 private final class Housekeeper(
   discoveryInterval: Duration,
   purgeTimeout: Duration,
+  settingsMaxAge: Duration,
   knownDevices: Set[InetAddress],
   store: Devices,
   dispatcher: Dispatcher,
@@ -114,7 +116,7 @@ private final class Housekeeper(
     _ <- dispatcher.expireStale(now)
     devices <- store.snapshot
     staleSettings = devices.values.collect {
-      case state if state.inetAddress.isDefined && state.settingsStale(now) => state.macAddress
+      case state if state.inetAddress.isDefined && state.settingsStale(now, settingsMaxAge.toMillis) => state.macAddress
     }
     _ <- dispatcher.send(staleSettings, GetSystemConfigRequest())
   yield ()

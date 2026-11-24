@@ -20,7 +20,7 @@ package main
 
 import java.net.InetAddress
 
-import zio.{Clock, IO, Scope, UIO, URIO, ZIO}
+import zio.{Clock, Duration, IO, Scope, UIO, URIO, ZIO}
 
 import model.*
 import network.*
@@ -31,13 +31,15 @@ import protocol.*
  *
  * Responses are grouped by the device they came from, so each device's responses are handled one at a time, in order.
  *
- * @param store      The known devices.
- * @param dispatcher The dispatcher that tracks requests in flight.
- * @param registrar  The registrar that keeps this controller registered with devices.
- * @param network    The network service.
- * @param clock      The clock service.
+ * @param settingsMaxAge The age after which device settings are read again.
+ * @param store          The known devices.
+ * @param dispatcher     The dispatcher that tracks requests in flight.
+ * @param registrar      The registrar that keeps this controller registered with devices.
+ * @param network        The network service.
+ * @param clock          The clock service.
  */
 private final class Receiver(
+  settingsMaxAge: Duration,
   store: Devices,
   dispatcher: Dispatcher,
   registrar: Registrar,
@@ -128,7 +130,7 @@ private final class Receiver(
         state <- store.merge(inetAddress, changes, publish = false)
         _ <- registrar.force(target)
         _ <- dispatcher.send(target, GetPilotRequest())
-        _ <- ZIO.when(state.settingsStale(now))(dispatcher.send(target, GetSystemConfigRequest()))
+        _ <- ZIO.when(state.settingsStale(now, settingsMaxAge.toMillis))(dispatcher.send(target, GetSystemConfigRequest()))
       yield ()
     }
   yield ()
@@ -180,7 +182,7 @@ private final class Receiver(
             val target = changes.macAddress :: Nil
             for
               state <- store.merge(inetAddress, changes)
-              _ <- ZIO.when(state.settingsStale(now))(dispatcher.send(target, GetSystemConfigRequest()))
+              _ <- ZIO.when(state.settingsStale(now, settingsMaxAge.toMillis))(dispatcher.send(target, GetSystemConfigRequest()))
               _ <- registrar.refresh(target)
             yield ()
           }
@@ -204,7 +206,7 @@ private final class Receiver(
       for
         _ <- ZIO.when(changes.source.exists(_ != Source.Udp))(dispatcher.cancel(target.toSet, _.hasUpdate))
         state <- store.merge(inetAddress, changes, changes.source)
-        _ <- ZIO.when(state.settingsStale(now))(dispatcher.send(target, GetSystemConfigRequest()))
+        _ <- ZIO.when(state.settingsStale(now, settingsMaxAge.toMillis))(dispatcher.send(target, GetSystemConfigRequest()))
         _ <- registrar.refresh(target)
       yield ()
     }

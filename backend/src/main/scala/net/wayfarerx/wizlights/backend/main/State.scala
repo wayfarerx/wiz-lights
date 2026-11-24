@@ -97,10 +97,11 @@ private case class State(
   /**
    * Returns true if the settings of this device were never read or are older than the maximum settings age.
    *
-   * @param now The current time.
+   * @param now            The current time.
+   * @param settingsMaxAge The age in milliseconds after which settings are read again.
    */
-  def settingsStale(now: Long): Boolean =
-    settingsUpdatedAt.forall(_ <= now - State.SettingsMaxAgeMillis)
+  def settingsStale(now: Long, settingsMaxAge: Long): Boolean =
+    settingsUpdatedAt.forall(_ <= now - settingsMaxAge)
 
   /**
    * Returns true if this controller should (re-)register with this device.
@@ -367,11 +368,3 @@ private case class State(
       )
     }
   )
-
-/**
- * Constants for device states.
- */
-private object State:
-
-  /** The age after which device settings are read again (one hour). */
-  val SettingsMaxAgeMillis: Long = 3_600_000L

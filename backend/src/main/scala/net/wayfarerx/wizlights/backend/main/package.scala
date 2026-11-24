@@ -22,7 +22,10 @@ import java.util.concurrent.TimeUnit
 
 import zio.{Clock, UIO}
 
+/**
+ * Extensions for the clock service.
+ */
 extension (clock: Clock)
 
-  /** Returns the monotonic time of this clock in milliseconds. */
-  private[main] def millis: UIO[Long] = clock.nanoTime.map(TimeUnit.NANOSECONDS.toMillis)
+  /** Returns the wall time of this clock in milliseconds. */
+  private[main] def millis: UIO[Long] = clock.currentTime(TimeUnit.MILLISECONDS)

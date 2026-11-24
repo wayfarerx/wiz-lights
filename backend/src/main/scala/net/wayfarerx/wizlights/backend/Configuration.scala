@@ -33,6 +33,7 @@ import zio.{Task, ZIO}
  * @param refreshInterval   The frequency of local network topology refreshes.
  * @param registrationTtl   The duration after which a bulb registration is refreshed.
  * @param purgeTimeout      The timeout for devices that do not respond.
+ * @param settingsMaxAge    The age after which device settings are read again.
  * @param retryBackoffs     The durations to wait between retrying outgoing messages.
  * @param knownDevices      The known device addresses for discovering lights across subnets.
  */
@@ -44,6 +45,7 @@ case class Configuration private(
   refreshInterval: FiniteDuration,
   registrationTtl: FiniteDuration,
   purgeTimeout: FiniteDuration,
+  settingsMaxAge: FiniteDuration,
   retryBackoffs: List[FiniteDuration],
   knownDevices: Set[InetAddress]
 )
@@ -74,6 +76,9 @@ object Configuration:
   /** The default timeout for devices that do not respond. */
   val DefaultPurgeTimeout: FiniteDuration = 3.minutes
 
+  /** The default age after which device settings are read again. */
+  val DefaultSettingsMaxAge: FiniteDuration = 1.hour
+
   /** The default durations to wait between retrying outgoing messages. */
   val DefaultRetryBackoffs: List[FiniteDuration] = 200.milliseconds :: 350.milliseconds :: 500.milliseconds :: Nil
 
@@ -89,6 +94,7 @@ object Configuration:
    * @param discoveryInterval The frequency of broadcast discovery attempts.
    * @param refreshInterval   The frequency of local network topology refreshes.
    * @param purgeTimeout      The timeout for devices that do not respond.
+   * @param settingsMaxAge    The age after which device settings are read again.
    * @param retryBackoffs     The durations to wait between retrying outgoing messages.
    * @param registrationTtl   The duration after which a bulb registration is refreshed.
    * @param knownDevices      The known device addresses for discovering lights across subnets.
@@ -102,6 +108,7 @@ object Configuration:
     refreshInterval: FiniteDuration = DefaultRefreshInterval,
     registrationTtl: FiniteDuration = DefaultRegistrationTtl,
     purgeTimeout: FiniteDuration = DefaultPurgeTimeout,
+    settingsMaxAge: FiniteDuration = DefaultSettingsMaxAge,
     retryBackoffs: Iterable[FiniteDuration] = DefaultRetryBackoffs,
     knownDevices: Iterable[InetAddress] = DefaultKnownDevices
   ): Task[Configuration] =
@@ -111,6 +118,7 @@ object Configuration:
       validRefreshInterval(refreshInterval) validate
       validRegistrationTtl(registrationTtl)  validate
       validPurgeTimeout(purgeTimeout) validate
+      validSettingsMaxAge(settingsMaxAge) validate
       validRetryBackoffs(retryBackoffs)map { _ =>
       Configuration(
         incomingWindow,
@@ -120,6 +128,7 @@ object Configuration:
         refreshInterval,
         registrationTtl,
         purgeTimeout,
+        settingsMaxAge,
         retryBackoffs.toList,
         knownDevices.toSet
       )
@@ -131,8 +140,8 @@ object Configuration:
    * @param networkPort The network port to validate.
    */
   private def validNetworkPort(networkPort: Int): Task[Unit] =
-    if networkPort >= 1 && networkPort <= 65535 then ZIO.unit else
-      ZIO.fail(IllegalArgumentException(s"Invalid network port: $networkPort."))
+    ZIO.fail(IllegalArgumentException(s"Invalid network port: $networkPort."))
+      .unless(networkPort >= 1 && networkPort <= 65535).unit
 
   /**
    * Validates that the discovery interval is a positive duration.
@@ -140,8 +149,8 @@ object Configuration:
    * @param discoveryInterval The discovery interval to validate.
    */
   private def validDiscoveryInterval(discoveryInterval: FiniteDuration): Task[Unit] =
-    if discoveryInterval > Duration.Zero then ZIO.unit else
-      ZIO.fail(IllegalArgumentException(s"Invalid discovery interval: $discoveryInterval."))
+    ZIO.fail(IllegalArgumentException(s"Invalid discovery interval: $discoveryInterval."))
+      .unless(discoveryInterval > Duration.Zero).unit
 
   /**
    * Validates that the refresh interval is a positive duration.
@@ -149,8 +158,8 @@ object Configuration:
    * @param refreshInterval The refresh interval to validate.
    */
   private def validRefreshInterval(refreshInterval: FiniteDuration): Task[Unit] =
-    if refreshInterval > Duration.Zero then ZIO.unit else
-      ZIO.fail(IllegalArgumentException(s"Invalid refresh interval: $refreshInterval."))
+    ZIO.fail(IllegalArgumentException(s"Invalid refresh interval: $refreshInterval."))
+      .unless(refreshInterval > Duration.Zero).unit
 
   /**
    * Validates that the registration TTL is a positive duration.
@@ -158,8 +167,8 @@ object Configuration:
    * @param registrationTtl The registration TTL to validate.
    */
   private def validRegistrationTtl(registrationTtl: FiniteDuration): Task[Unit] =
-    if registrationTtl > Duration.Zero then ZIO.unit else
-      ZIO.fail(IllegalArgumentException(s"Invalid registration TTL: $registrationTtl."))
+    ZIO.fail(IllegalArgumentException(s"Invalid registration TTL: $registrationTtl."))
+      .unless(registrationTtl > Duration.Zero).unit
 
   /**
    * Validates that the purge timeout is a positive duration.
@@ -167,8 +176,17 @@ object Configuration:
    * @param purgeTimeout The purge timeout to validate.
    */
   private def validPurgeTimeout(purgeTimeout: FiniteDuration): Task[Unit] =
-    if purgeTimeout > Duration.Zero then ZIO.unit else
-      ZIO.fail(IllegalArgumentException(s"Invalid purge timeout: $purgeTimeout."))
+    ZIO.fail(IllegalArgumentException(s"Invalid purge timeout: $purgeTimeout."))
+      .unless(purgeTimeout > Duration.Zero).unit
+
+  /**
+   * Validates that the settings max age is a positive duration.
+   *
+   * @param settingsMaxAge The settings max age to validate.
+   */
+  private def validSettingsMaxAge(settingsMaxAge: FiniteDuration): Task[Unit] =
+    ZIO.fail(IllegalArgumentException(s"Invalid settings max age: $settingsMaxAge."))
+      .unless(settingsMaxAge > Duration.Zero).unit
 
   /**
    * Validates that the retry backoffs are all positive durations.
@@ -176,7 +194,7 @@ object Configuration:
    * @param retryBackoffs The retry backoffs to validate.
    */
   private def validRetryBackoffs(retryBackoffs: Iterable[FiniteDuration]): Task[Unit] =
-    retryBackoffs.foldLeft(ZIO attempt ())((u, r) => u validate validRetryBackoff(r) map (_ => ()))
+    retryBackoffs.foldLeft[Task[Unit]](ZIO.unit)((u, r) => u validate validRetryBackoff(r))
 
   /**
    * Validates that a retry backoff is a positive duration.
@@ -184,5 +202,5 @@ object Configuration:
    * @param retryBackoff The retry backoff to validate.
    */
   private def validRetryBackoff(retryBackoff: FiniteDuration): Task[Unit] =
-    if retryBackoff > Duration.Zero then ZIO.unit else
-      ZIO.fail(IllegalArgumentException(s"Invalid retry backoff: $retryBackoff."))
+    ZIO.fail(IllegalArgumentException(s"Invalid retry backoff: $retryBackoff."))
+      .unless(retryBackoff > Duration.Zero).unit
