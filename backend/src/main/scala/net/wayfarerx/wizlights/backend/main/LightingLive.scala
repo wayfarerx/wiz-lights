@@ -34,7 +34,7 @@ import service.*
  * This class only answers queries and accepts updates. Its collaborators do the work, and [[LightingLive.make]]
  * wires them together:
  *
- *  - [[DeviceStore]] holds the known devices and publishes light events when they change.
+ *  - [[Devices]] holds the known devices and publishes light events when they change.
  *  - [[Dispatcher]] sends requests to devices, retrying them until they are answered.
  *  - [[Registrar]] keeps this controller registered with devices, so they push their changes to it.
  *  - [[Receiver]] handles the responses devices send back.
@@ -43,7 +43,7 @@ import service.*
  * @param store      The known devices.
  * @param dispatcher The dispatcher that sends updates to devices.
  */
-final class LightingLive private(store: DeviceStore, dispatcher: Dispatcher) extends Lighting:
+final class LightingLive private(store: Devices, dispatcher: Dispatcher) extends Lighting:
 
   /* Return the lights managed by this service. */
   override def lights: UIO[Set[Light]] =
@@ -165,7 +165,7 @@ object LightingLive:
    * @return A live lighting service.
    */
   def make(configuration: Configuration, clock: Clock, network: Network): URIO[Scope, Lighting] = for
-    store <- DeviceStore.make
+    store <- Devices.make
     dispatcher <- Dispatcher.make(configuration.retryBackoffs.map(Duration.fromScala), store, network, clock)
     registrar = Registrar(Duration.fromScala(configuration.registrationTtl), store, dispatcher, network, clock)
     receiver = Receiver(store, dispatcher, registrar, network, clock)

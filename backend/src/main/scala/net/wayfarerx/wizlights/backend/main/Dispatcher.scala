@@ -43,7 +43,7 @@ import protocol.*
  */
 private final class Dispatcher private(
   retryWaits: List[Duration],
-  store: DeviceStore,
+  store: Devices,
   network: Network,
   clock: Clock,
   invocations: ConcurrentMap[Int, Invocation],
@@ -277,7 +277,7 @@ private object Dispatcher:
    * @param clock         The clock service.
    * @return A new dispatcher.
    */
-  def make(retryBackoffs: List[Duration], store: DeviceStore, network: Network, clock: Clock): UIO[Dispatcher] = for
+  def make(retryBackoffs: List[Duration], store: Devices, network: Network, clock: Clock): UIO[Dispatcher] = for
     invocations <- ConcurrentMap.make[Int, Invocation]()
     lastSent <- ConcurrentMap.make[MacAddress, Long]()
     retryWaits = retryBackoffs :+ retryBackoffs.lastOption.getOrElse(DefaultWait)

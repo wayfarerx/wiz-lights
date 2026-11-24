@@ -38,7 +38,7 @@ import protocol.*
  * @param clock      The clock service.
  */
 private final class Receiver(
-  store: DeviceStore,
+  store: Devices,
   dispatcher: Dispatcher,
   registrar: Registrar,
   network: Network,

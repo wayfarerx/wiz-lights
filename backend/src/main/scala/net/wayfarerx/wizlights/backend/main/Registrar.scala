@@ -35,7 +35,7 @@ import protocol.*
  */
 private final class Registrar(
   registrationTtl: Duration,
-  store: DeviceStore,
+  store: Devices,
   dispatcher: Dispatcher,
   network: Network,
   clock: Clock

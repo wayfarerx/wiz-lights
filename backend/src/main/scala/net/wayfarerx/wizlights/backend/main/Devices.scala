@@ -20,151 +20,181 @@ package main
 
 import java.net.InetAddress
 
+import zio.{Hub, Ref, Scope, UIO, URIO, ZIO}
+import zio.stream.{UStream, ZStream}
+
 import model.*
 
 /**
- * A bidirectional index of known devices.
+ * The known devices, together with the stream of light events their changes produce.
  *
- * @param byMac The known devices by MAC address.
- * @param byIp  The MAC addresses indexed by current IP address.
+ * Every change to a device's light is published from here, so callers never publish events themselves. No two
+ * devices share an IP address: a device that reports an address takes it from any other device that had it.
+ *
+ * @param devices The reference to the states of known devices by MAC address.
+ * @param events  The hub of light events.
  */
-private case class Devices(
-  byMac: Map[MacAddress, State] = Map.empty,
-  byIp: Map[InetAddress, MacAddress] = Map.empty
+private final class Devices private(
+  devices: Ref.Synchronized[Map[MacAddress, State]],
+  events: Hub[(Light, Option[Source])]
 ):
 
-  /** Returns the MAC addresses of all known devices. */
-  def keys: collection.Set[MacAddress] = byMac.keySet
-
-  /** Returns the states of all known devices. */
-  def values: collection.Iterable[State] = byMac.values
-
-  /** Returns the state of the device with the specified MAC address if known. */
-  def get(macAddress: MacAddress): Option[State] = byMac.get(macAddress)
-
-  /** Returns the MAC address of the device with the specified IP address if known. */
-  def get(inetAddress: InetAddress): Option[MacAddress] = byIp.get(inetAddress)
+  /** Returns the current states of known devices by MAC address. */
+  def snapshot: UIO[Map[MacAddress, State]] = devices.get
 
   /**
-   * Looks up the internet addresses of the devices with the specified MAC addresses.
+   * Returns the MAC address of the device at the specified IP address if known.
    *
-   * @param macAddresses The MAC addresses of the devices to look up.
-   * @return The internet addresses of the devices with the specified MAC addresses.
+   * @param inetAddress The IP address of the device.
    */
-  def lookup(macAddresses: Iterable[MacAddress]): Map[MacAddress, InetAddress] =
-    macAddresses.foldLeft(Map.empty) { (result, macAddress) =>
-      byMac.get(macAddress).flatMap(_.inetAddress).fold(result)(inetAddress => result + (macAddress -> inetAddress))
-    }
+  def macAddressOf(inetAddress: InetAddress): UIO[Option[MacAddress]] =
+    devices.get.map(_.values.find(_.inetAddress.contains(inetAddress)).map(_.macAddress))
 
   /**
-   * Touches the device with the specified MAC address.
-   *
-   * @param macAddress The MAC address of the device being touched.
-   * @param now        The current time.
-   * @return The updated devices index.
-   */
-  def touch(macAddress: MacAddress, now: Long): Devices =
-    byMac.get(macAddress).fold(this) { old =>
-      copy(byMac = byMac.updated(macAddress, old.copy(lastSeen = Some(old.lastSeen.fold(now)(Math.max(_, now))))))
-    }
-
-  /**
-   * Clears the registration timestamp of the device with the specified MAC address.
-   *
-   * @param macAddress The MAC address of the device being unregistered.
-   * @return The updated devices index.
-   */
-  def unregister(macAddress: MacAddress): Devices =
-    byMac.get(macAddress).fold(this) { old =>
-      copy(byMac = byMac.updated(macAddress, old.copy(registration = None, registeredIp = None, registeredLocalIp = None)))
-    }
-
-  /**
-   * Clears the authoritative guard for the device with the specified MAC address.
+   * Returns the IP address of the device with the specified MAC address if known.
    *
    * @param macAddress The MAC address of the device.
-   * @return The updated devices index.
    */
-  def clearAuthoritative(macAddress: MacAddress): Devices =
-    byMac.get(macAddress).fold(this) { old =>
-      copy(byMac = byMac.updated(macAddress, old.copy(authoritativeUntil = None)))
+  def inetAddressOf(macAddress: MacAddress): UIO[Option[InetAddress]] =
+    devices.get.map(_.get(macAddress).flatMap(_.inetAddress))
+
+  /**
+   * Returns the IP addresses of the devices with the specified MAC addresses, skipping any that are unknown.
+   *
+   * @param macAddresses The MAC addresses of the devices.
+   */
+  def inetAddressesOf(macAddresses: Iterable[MacAddress]): UIO[Map[MacAddress, InetAddress]] =
+    devices.get.map { current =>
+      macAddresses.flatMap(macAddress => current.get(macAddress).flatMap(_.inetAddress).map(macAddress -> _)).toMap
     }
 
-  /**
-   * Disconnects the specified device, marking it unreachable.
-   *
-   * @param macAddress The MAC address of the device.
-   * @return The new state if disconnected and the updated devices index.
-   */
-  def disconnect(macAddress: MacAddress): (Option[State], Devices) =
-    byMac.get(macAddress) match
-      case Some(oldState) if oldState.state.isDefined =>
-        val newState = oldState.copy(state = None, authoritativeUntil = None)
-        (Some(newState), copy(byMac = byMac.updated(macAddress, newState)))
-      case Some(oldState) =>
-        (None, copy(byMac = byMac.updated(macAddress, oldState.copy(authoritativeUntil = None))))
-      case None =>
-        (None, this)
+  /** Returns a stream of every known light followed by every later light event. */
+  def subscribe: URIO[Scope, UStream[(Light, Option[Source])]] = for
+    updates <- ZStream.fromHubScoped(events)
+    current <- devices.get
+    initial = current.values.map(_.toLight).toList.sorted.map(_ -> Option.empty[Source])
+  yield ZStream.fromIterable(initial) ++ updates
 
   /**
-   * Marks inactive devices as unreachable.
+   * Merges changes into a device and publishes its light if that changed.
    *
-   * @param cutoff The timestamp before which active devices are considered unreachable.
-   * @return The disconnected devices and the updated devices index.
+   * @param inetAddress The IP address the changes came from.
+   * @param changes     The changes to merge.
+   * @param source      The source to publish the light event with.
+   * @param publish     False to suppress the light event.
+   * @return The new state of the device.
    */
-  def disconnectInactive(cutoff: Long): (List[State], Devices) =
-    val disconnected = List.newBuilder[State]
-    val updatedByMac = byMac.view.mapValues { state =>
-      if state.state.isDefined && state.lastSeen.fold(false)(_ < cutoff) then
-        val updated = state.copy(state = None, authoritativeUntil = None)
-        disconnected += updated
-        updated
-      else state
-    }.toMap
-    (disconnected.result(), copy(byMac = updatedByMac))
-
-  /**
-   * Applies changes to a device state.
-   *
-   * @param inetAddress The internet address of the device.
-   * @param changes     The changes to apply.
-   * @return The old and new states and the updated devices index.
-   */
-  def applyChanges(inetAddress: InetAddress, changes: Changes): ((State, State), Devices) =
-    val oldState = byMac.getOrElse(changes.macAddress, State(changes.macAddress))
-    val newState = oldState.merge(inetAddress, changes)
-    val cleanedByMac = newState.inetAddress match
-      case Some(newIp) =>
-        byMac.view.mapValues { dev =>
-          if dev.macAddress != changes.macAddress && dev.inetAddress.contains(newIp) then
-            dev.copy(inetAddress = None)
-          else dev
+  def merge(
+    inetAddress: InetAddress,
+    changes: Changes,
+    source: Option[Source] = None,
+    publish: Boolean = true
+  ): UIO[State] = for
+    (before, after) <- devices.modify { current =>
+      val before = current.getOrElse(changes.macAddress, State(changes.macAddress))
+      val after = before.merge(inetAddress, changes)
+      val others = after.inetAddress.fold(current) { newIp =>
+        current.view.mapValues { state =>
+          if state.macAddress != changes.macAddress && state.inetAddress.contains(newIp) then
+            state.copy(inetAddress = None)
+          else state
         }.toMap
-      case None =>
-        byMac
-    val updatedByMac = cleanedByMac.updated(changes.macAddress, newState)
-    val withoutOldIp = oldState.inetAddress match
-      case Some(oldIp) if byIp.get(oldIp).contains(changes.macAddress) =>
-        byIp - oldIp
-      case _ =>
-        byIp
-    val updatedByIp = newState.inetAddress match
-      case Some(newIp) =>
-        withoutOldIp + (newIp -> changes.macAddress)
-      case None =>
-        withoutOldIp
-    (oldState -> newState, Devices(updatedByMac, updatedByIp))
+      }
+      (before -> after, others.updated(changes.macAddress, after))
+    }
+    light = after.toLight
+    _ <- ZIO.when(publish && light != before.toLight)(events.publish(light -> source))
+  yield after
 
   /**
-   * Purges expired devices.
+   * Records that a device was heard from.
    *
-   * @param cutoff The timestamp before which devices are expired.
-   * @return The expired devices and the updated devices index.
+   * @param macAddress The MAC address of the device.
+   * @param now        The current time.
    */
-  def purge(cutoff: Long): (List[State], Devices) =
-    val (surviving, expired) = byMac.partition { case (_, state) =>
-      state.lastSeen.fold(false)(_ >= cutoff)
+  def touch(macAddress: MacAddress, now: Long): UIO[Unit] =
+    devices.update(_.updatedWith(macAddress)(_.map { state =>
+      state.copy(lastSeen = Some(state.lastSeen.fold(now)(Math.max(_, now))))
+    }))
+
+  /**
+   * Clears the optimistic update guard of a device, so its next report is believed.
+   *
+   * @param macAddress The MAC address of the device.
+   */
+  def clearAuthoritative(macAddress: MacAddress): UIO[Unit] =
+    devices.update(_.updatedWith(macAddress)(_.map(_.copy(authoritativeUntil = None))))
+
+  /**
+   * Forgets the registration and optimistic update guard of a device that has restarted.
+   *
+   * @param macAddress The MAC address of the device.
+   */
+  def reset(macAddress: MacAddress): UIO[Unit] =
+    devices.update(_.updatedWith(macAddress)(_.map {
+      _.copy(registration = None, registeredIp = None, registeredLocalIp = None, authoritativeUntil = None)
+    }))
+
+  /**
+   * Marks a device unreachable.
+   *
+   * @param macAddress The MAC address of the device.
+   */
+  def disconnect(macAddress: MacAddress): UIO[Unit] =
+    devices.modify { current =>
+      current.get(macAddress) match
+        case Some(state) if state.state.isDefined =>
+          val disconnected = state.copy(state = None, authoritativeUntil = None)
+          (Some(disconnected), current.updated(macAddress, disconnected))
+        case Some(state) =>
+          (None, current.updated(macAddress, state.copy(authoritativeUntil = None)))
+        case None =>
+          (None, current)
+    }.flatMap(ZIO.foreachDiscard(_)(publish))
+
+  /**
+   * Marks every device that has not been heard from since the cutoff unreachable.
+   *
+   * @param cutoff The time before which a silent device is considered unreachable.
+   */
+  def disconnectInactive(cutoff: Long): UIO[Unit] =
+    devices.modify { current =>
+      val disconnected = List.newBuilder[State]
+      val updated = current.view.mapValues { state =>
+        if state.state.isDefined && state.lastSeen.fold(false)(_ < cutoff) then
+          val inactive = state.copy(state = None, authoritativeUntil = None)
+          disconnected += inactive
+          inactive
+        else state
+      }.toMap
+      (disconnected.result(), updated)
+    }.flatMap(ZIO.foreachDiscard(_)(publish))
+
+  /**
+   * Forgets every device that has not been heard from since the cutoff.
+   *
+   * @param cutoff The time before which a silent device is forgotten.
+   * @return The MAC addresses of the forgotten devices.
+   */
+  def purge(cutoff: Long): UIO[List[MacAddress]] = for
+    removed <- devices.modify { current =>
+      val (surviving, expired) = current.partition((_, state) => state.lastSeen.fold(false)(_ >= cutoff))
+      (expired.keys.toList, surviving)
     }
-    val expiredMacs = expired.keySet
-    val updatedByIp = byIp.filterNot { case (_, mac) => expiredMacs.contains(mac) }
-    (expired.values.toList, Devices(surviving, updatedByIp))
+    _ <- ZIO.foreachDiscard(removed)(macAddress => events.publish(Light(macAddress, None, None) -> None))
+  yield removed
+
+  /** Publishes the light of a device without a source. */
+  private def publish(state: State): UIO[Unit] =
+    events.publish(state.toLight -> None).unit
+
+/**
+ * Factory for known devices.
+ */
+private object Devices:
+
+  /** Creates an empty set of known devices. */
+  def make: UIO[Devices] = for
+    devices <- Ref.Synchronized.make(Map.empty[MacAddress, State])
+    events <- Hub.unbounded[(Light, Option[Source])]
+  yield Devices(devices, events)

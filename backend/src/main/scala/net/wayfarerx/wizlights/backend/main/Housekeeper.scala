@@ -47,7 +47,7 @@ private final class Housekeeper(
   discoveryInterval: Duration,
   purgeTimeout: Duration,
   knownDevices: Set[InetAddress],
-  store: DeviceStore,
+  store: Devices,
   dispatcher: Dispatcher,
   registrar: Registrar,
   network: Network,
