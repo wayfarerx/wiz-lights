@@ -160,10 +160,16 @@ private object Changes:
         MacAddress.make(macAddress) validate
           parseAssignment(homeId, Home.make) validate
           parseAssignment(roomId, Room.make) validate
-          moduleName.fold[IO[IllegalArgumentException, Option[Module]]](ZIO.none)(m => Module.make(m).asSome.catchAll(_ => ZIO.none)) validate
-          fwVersion.fold[IO[IllegalArgumentException, Option[Firmware]]](ZIO.none)(v => Firmware.make(v).asSome.catchAll(_ => ZIO.none)) validate
+          moduleName.fold[IO[IllegalArgumentException, Option[Module]]](ZIO.none) { moduleName =>
+            Module.make(moduleName).asSome.catchAllCause(ZIO.logInfoCause(_) *> ZIO.none)
+          } validate
+          fwVersion.fold[IO[IllegalArgumentException, Option[Firmware]]](ZIO.none) { fwVersion =>
+            Firmware.make(fwVersion).asSome.catchAllCause(ZIO.logInfoCause(_) *> ZIO.none)
+          } validate
           parseAssignment(groupId, Group.make) validate
-          typeId.fold[IO[IllegalArgumentException, Option[Device]]](ZIO.none)(t => Device.make(t).asSome.catchAll(_ => ZIO.none))
+          typeId.fold[IO[IllegalArgumentException, Option[Device]]](ZIO.none) { typeId =>
+            Device.make(typeId).asSome.catchAllCause(ZIO.logInfoCause(_) *> ZIO.none)
+          }
     yield Settings(mac, timestamp, home, room, module, firmware, group, device)
 
     /** Parses an assignment ID, mapping None to None, <= 0 to Some(None), and positive IDs to Some(Some(T)). */
@@ -172,8 +178,8 @@ private object Changes:
       make: Int => IO[IllegalArgumentException, T]
     ): IO[IllegalArgumentException, Option[Option[T]]] =
       id.fold[IO[IllegalArgumentException, Option[Option[T]]]](ZIO.none) {
-        case id if id <= 0 => ZIO.succeed(Some(None))
-        case other => make(other).asSome.map(Some(_)).catchAll(_ => ZIO.succeed(Some(None)))
+        case id if id <= 0 => ZIO.some(None)
+        case other => make(other).asSome.map(Some(_)).catchAll(_ => ZIO.some(None))
       }
 
   /**
