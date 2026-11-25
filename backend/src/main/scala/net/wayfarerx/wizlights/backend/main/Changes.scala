@@ -18,7 +18,7 @@ package net.wayfarerx.wizlights
 package backend
 package main
 
-import zio.{IO, ZIO}
+import zio.{IO, UIO, ZIO}
 
 import model.*
 import protocol.*
@@ -157,30 +157,14 @@ private object Changes:
       typeId: Option[Int] = None
     ): IO[IllegalArgumentException, Settings] = for
       (mac, home, room, module, firmware, group, device) <-
-        MacAddress.make(macAddress) validate
-          parseAssignment(homeId, Home.make) validate
-          parseAssignment(roomId, Room.make) validate
-          moduleName.fold[IO[IllegalArgumentException, Option[Module]]](ZIO.none) { moduleName =>
-            Module.make(moduleName).asSome.catchAllCause(ZIO.logInfoCause(_) *> ZIO.none)
-          } validate
-          fwVersion.fold[IO[IllegalArgumentException, Option[Firmware]]](ZIO.none) { fwVersion =>
-            Firmware.make(fwVersion).asSome.catchAllCause(ZIO.logInfoCause(_) *> ZIO.none)
-          } validate
-          parseAssignment(groupId, Group.make) validate
-          typeId.fold[IO[IllegalArgumentException, Option[Device]]](ZIO.none) { typeId =>
-            Device.make(typeId).asSome.catchAllCause(ZIO.logInfoCause(_) *> ZIO.none)
-          }
+        MacAddress.make(macAddress) `validate`
+          parseAssignment(homeId, Home.make) `validate`
+          parseAssignment(roomId, Room.make) `validate`
+          parseMetadata(moduleName, Module.make) `validate`
+          parseMetadata(fwVersion, Firmware.make) `validate`
+          parseAssignment(groupId, Group.make) `validate`
+          parseMetadata(typeId, Device.make)
     yield Settings(mac, timestamp, home, room, module, firmware, group, device)
-
-    /** Parses an assignment ID, mapping None to None, <= 0 to Some(None), and positive IDs to Some(Some(T)). */
-    private def parseAssignment[T](
-      id: Option[Int],
-      make: Int => IO[IllegalArgumentException, T]
-    ): IO[IllegalArgumentException, Option[Option[T]]] =
-      id.fold[IO[IllegalArgumentException, Option[Option[T]]]](ZIO.none) {
-        case id if id <= 0 => ZIO.some(None)
-        case other => make(other).asSome.map(Some(_)).catchAll(_ => ZIO.some(None))
-      }
 
   /**
    * Details of pilot changes reported by a light.
@@ -297,22 +281,55 @@ private object Changes:
       w: Option[Int] = None,
       src: Option[String] = None
     ): IO[IllegalArgumentException, Pilot] = for
-      (mac, signal, brightness, temperature, scene, speed, color, source) <-
-        MacAddress.make(macAddress) validate
-          Signal.make(rssi) validate
-          dimming.fold(ZIO.none)(d => Brightness.make(Math.max(Brightness.Dimmest, Math.min(Brightness.Brightest, d))).asSome) validate
-          temp.filter(_ > 0).fold(ZIO.none)(t => Temperature.make(Math.max(Temperature.Warmest, Math.min(Temperature.Coolest, t))).asSome) validate
-          sceneId.filter(_ > 0).fold[IO[IllegalArgumentException, Option[Scene]]](ZIO.none)(id => Scene.make(id).asSome.catchAll(_ => ZIO.none)) validate
-          speed.filter(_ > 0).fold(ZIO.none)(s => Speed.make(Math.max(Speed.Slowest, Math.min(Speed.Fastest, s))).asSome) validate {
-            if r.isDefined || g.isDefined || b.isDefined || c.isDefined || w.isDefined then
-              Color.make(
-                Math.max(0, Math.min(255, r.getOrElse(0))),
-                Math.max(0, Math.min(255, g.getOrElse(0))),
-                Math.max(0, Math.min(255, b.getOrElse(0))),
-                Math.max(0, Math.min(255, c.getOrElse(0))),
-                Math.max(0, Math.min(255, w.getOrElse(0)))
-              ).asSome.catchAll(_ => ZIO.none)
-            else ZIO.none
-          } validate
-          src.fold[IO[IllegalArgumentException, Option[Source]]](ZIO.none)(s => Source.make(s).asSome.catchAll(_ => ZIO.none))
-    yield Pilot(mac, timestamp, signal, state, brightness, temperature, scene, speed, color, source)
+      (macAddress, signal, brightness, temperature, scene, speed, color, source) <-
+        MacAddress.make(macAddress) `validate`
+          Signal.make(rssi) `validate`
+          parseClamped(dimming, Brightness.Dimmest, Brightness.Brightest, Brightness.make) `validate`
+          parseClamped(temp.filter(_ > 0), Temperature.Warmest, Temperature.Coolest, Temperature.make) `validate`
+          parseMetadata(sceneId.filter(_ > 0), Scene.make) `validate`
+          parseClamped(speed.filter(_ > 0), Speed.Slowest, Speed.Fastest, Speed.make) `validate`
+          parseColor(r, g, b, c, w) `validate`
+          parseMetadata(src, Source.make)
+    yield Pilot(macAddress, timestamp, signal, state, brightness, temperature, scene, speed, color, source)
+
+  /** Parses an assignment ID, mapping None to None, <= 0 to Some(None), and positive IDs to Some(Some(T)). */
+  private def parseAssignment[T](
+    id: Option[Int],
+    make: Int => IO[IllegalArgumentException, T]
+  ): IO[IllegalArgumentException, Option[Option[T]]] =
+    id.fold[IO[IllegalArgumentException, Option[Option[T]]]](ZIO.none) {
+      case id if id <= 0 => ZIO.some(None)
+      case other => make(other).asSome.map(Some(_)).catchAll(_ => ZIO.some(None))
+    }
+
+  /** Parses a metadata value, mapping None to None, invalid values to None, and valid values to Some(T). */
+  private def parseMetadata[A, T](
+    value: Option[A],
+    make: A => IO[IllegalArgumentException, T]
+  ): UIO[Option[T]] =
+    value.fold[UIO[Option[T]]](ZIO.none)(make(_).asSome.catchAllCause(ZIO.logInfoCause(_) *> ZIO.none))
+
+  /** Parses a value, mapping None to None and clamping other values into the range from min to max inclusive. */
+  private def parseClamped[T](
+    value: Option[Int],
+    min: Int,
+    max: Int,
+    make: Int => IO[IllegalArgumentException, T]
+  ): UIO[Option[T]] =
+    parseMetadata(value.map(v => Math.max(min, Math.min(max, v))), make)
+
+  /** Parses color components, mapping all None to None, defaulting missing components to 0 and clamping the rest. */
+  private def parseColor(
+    r: Option[Int],
+    g: Option[Int],
+    b: Option[Int],
+    c: Option[Int],
+    w: Option[Int]
+  ): UIO[Option[Color]] =
+    def component(value: Option[Int]): Int = Math.max(0, Math.min(255, value.getOrElse(0)))
+    parseMetadata(
+      Option.when(r.isDefined || g.isDefined || b.isDefined || c.isDefined || w.isDefined)(
+        (component(r), component(g), component(b), component(c), component(w))
+      ),
+      Color.make.tupled
+    )
