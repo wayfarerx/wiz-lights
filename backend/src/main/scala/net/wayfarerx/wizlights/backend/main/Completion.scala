@@ -36,5 +36,5 @@ private enum Completion:
   /** The response has no correlation ID, so it was pushed by the device or answers a broadcast. */
   case Unsolicited
 
-  /** The response answers a request that has since been completed, cancelled or expired. */
+  /** The response answers a request that has since been completed, canceled or expired. */
   case Stale
