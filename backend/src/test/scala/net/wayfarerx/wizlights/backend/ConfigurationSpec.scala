@@ -42,6 +42,11 @@ object ConfigurationSpec extends ZIOSpecDefault:
         config.registrationTtl == Configuration.DefaultRegistrationTtl,
         config.purgeTimeout == Configuration.DefaultPurgeTimeout,
         config.settingsMaxAge == Configuration.DefaultSettingsMaxAge,
+        config.coalesceWindow == Configuration.DefaultCoalesceWindow,
+        config.burstPacing == Configuration.DefaultBurstPacing,
+        config.invocationTimeout == Configuration.DefaultInvocationTimeout,
+        config.guardHeadroom == Configuration.DefaultGuardHeadroom,
+        config.responseTimeout == Configuration.DefaultResponseTimeout,
         config.retryBackoffs == Configuration.DefaultRetryBackoffs,
         config.knownDevices == Configuration.DefaultKnownDevices
       )
@@ -62,6 +67,11 @@ object ConfigurationSpec extends ZIOSpecDefault:
           registrationTtl = 2.minutes,
           purgeTimeout = 1.minute,
           settingsMaxAge = 30.minutes,
+          coalesceWindow = 75.milliseconds,
+          burstPacing = 10.milliseconds,
+          invocationTimeout = 45.seconds,
+          guardHeadroom = 250.milliseconds,
+          responseTimeout = 750.milliseconds,
           retryBackoffs = customBackoffs,
           knownDevices = customDevices
         )
@@ -74,15 +84,22 @@ object ConfigurationSpec extends ZIOSpecDefault:
         config.registrationTtl == 2.minutes,
         config.purgeTimeout == 1.minute,
         config.settingsMaxAge == 30.minutes,
+        config.coalesceWindow == 75.milliseconds,
+        config.burstPacing == 10.milliseconds,
+        config.invocationTimeout == 45.seconds,
+        config.guardHeadroom == 250.milliseconds,
+        config.responseTimeout == 750.milliseconds,
         config.retryBackoffs == customBackoffs,
         config.knownDevices == customDevices.toSet,
         config == config,
         config.hashCode == config.hashCode,
         config.toString.contains("Configuration"),
         config match
-          case Configuration(iw, cp, lp, di, ri, rt, pt, sm, rb, kd) =>
+          case Configuration(iw, cp, lp, di, ri, rt, pt, sm, cw, bp, it, gh, rs, rb, kd) =>
             iw == 1000 && cp == 12345 && lp == 12346 &&
               di == 10.seconds && ri == 15.seconds && rt == 2.minutes && pt == 1.minute && sm == 30.minutes &&
+              cw == 75.milliseconds && bp == 10.milliseconds && it == 45.seconds && gh == 250.milliseconds &&
+              rs == 750.milliseconds &&
               rb == customBackoffs && kd == customDevices.toSet
       )
     },
@@ -141,6 +158,48 @@ object ConfigurationSpec extends ZIOSpecDefault:
       for
         zero <- Configuration.make(settingsMaxAge = Duration.Zero).exit
         negative <- Configuration.make(settingsMaxAge = -1.second).exit
+      yield assert(zero)(fails(isSubtype[IllegalArgumentException](anything))) &&
+        assert(negative)(fails(isSubtype[IllegalArgumentException](anything)))
+    },
+    test("accept zero coalesce windows, burst pacings and guard headrooms") {
+      for
+        config <- Configuration.make(
+          coalesceWindow = Duration.Zero,
+          burstPacing = Duration.Zero,
+          guardHeadroom = Duration.Zero
+        )
+      yield assertTrue(
+        config.coalesceWindow == Duration.Zero,
+        config.burstPacing == Duration.Zero,
+        config.guardHeadroom == Duration.Zero
+      )
+    },
+    test("reject invalid coalesce windows") {
+      for
+        negative <- Configuration.make(coalesceWindow = -1.millisecond).exit
+      yield assert(negative)(fails(isSubtype[IllegalArgumentException](anything)))
+    },
+    test("reject invalid burst pacings") {
+      for
+        negative <- Configuration.make(burstPacing = -1.millisecond).exit
+      yield assert(negative)(fails(isSubtype[IllegalArgumentException](anything)))
+    },
+    test("reject invalid invocation timeouts") {
+      for
+        zero <- Configuration.make(invocationTimeout = Duration.Zero).exit
+        negative <- Configuration.make(invocationTimeout = -1.second).exit
+      yield assert(zero)(fails(isSubtype[IllegalArgumentException](anything))) &&
+        assert(negative)(fails(isSubtype[IllegalArgumentException](anything)))
+    },
+    test("reject invalid guard headrooms") {
+      for
+        negative <- Configuration.make(guardHeadroom = -1.millisecond).exit
+      yield assert(negative)(fails(isSubtype[IllegalArgumentException](anything)))
+    },
+    test("reject invalid response timeouts") {
+      for
+        zero <- Configuration.make(responseTimeout = Duration.Zero).exit
+        negative <- Configuration.make(responseTimeout = -1.second).exit
       yield assert(zero)(fails(isSubtype[IllegalArgumentException](anything))) &&
         assert(negative)(fails(isSubtype[IllegalArgumentException](anything)))
     },

@@ -34,6 +34,11 @@ import zio.{Task, ZIO}
  * @param registrationTtl   The duration after which a bulb registration is refreshed.
  * @param purgeTimeout      The timeout for devices that do not respond.
  * @param settingsMaxAge    The age after which device settings are read again.
+ * @param coalesceWindow    The minimum time between updates sent to the same device.
+ * @param burstPacing       The delay between consecutive requests when one request goes to many devices.
+ * @param invocationTimeout The time after which an outgoing request is considered abandoned.
+ * @param guardHeadroom     The extra time optimistic state stays guarded after the last attempt is due an answer.
+ * @param responseTimeout   The time to wait for an answer after the only attempt when there are no retry backoffs.
  * @param retryBackoffs     The durations to wait between retrying outgoing messages.
  * @param knownDevices      The known device addresses for discovering lights across subnets.
  */
@@ -46,6 +51,11 @@ case class Configuration private(
   registrationTtl: FiniteDuration,
   purgeTimeout: FiniteDuration,
   settingsMaxAge: FiniteDuration,
+  coalesceWindow: FiniteDuration,
+  burstPacing: FiniteDuration,
+  invocationTimeout: FiniteDuration,
+  guardHeadroom: FiniteDuration,
+  responseTimeout: FiniteDuration,
   retryBackoffs: List[FiniteDuration],
   knownDevices: Set[InetAddress]
 )
@@ -79,6 +89,21 @@ object Configuration:
   /** The default age after which device settings are read again. */
   val DefaultSettingsMaxAge: FiniteDuration = 1.hour
 
+  /** The default minimum time between updates sent to the same device. */
+  val DefaultCoalesceWindow: FiniteDuration = 50.milliseconds
+
+  /** The default delay between consecutive requests when one request goes to many devices. */
+  val DefaultBurstPacing: FiniteDuration = 5.milliseconds
+
+  /** The default time after which an outgoing request is considered abandoned. */
+  val DefaultInvocationTimeout: FiniteDuration = 30.seconds
+
+  /** The default extra time optimistic state stays guarded after the last attempt is due an answer. */
+  val DefaultGuardHeadroom: FiniteDuration = 500.milliseconds
+
+  /** The default time to wait for an answer after the only attempt when there are no retry backoffs. */
+  val DefaultResponseTimeout: FiniteDuration = 500.milliseconds
+
   /** The default durations to wait between retrying outgoing messages. */
   val DefaultRetryBackoffs: List[FiniteDuration] = 200.milliseconds :: 350.milliseconds :: 500.milliseconds :: Nil
 
@@ -95,6 +120,11 @@ object Configuration:
    * @param refreshInterval   The frequency of local network topology refreshes.
    * @param purgeTimeout      The timeout for devices that do not respond.
    * @param settingsMaxAge    The age after which device settings are read again.
+   * @param coalesceWindow    The minimum time between updates sent to the same device.
+   * @param burstPacing       The delay between consecutive requests when one request goes to many devices.
+   * @param invocationTimeout The time after which an outgoing request is considered abandoned.
+   * @param guardHeadroom     The extra time optimistic state stays guarded after the last attempt is due an answer.
+   * @param responseTimeout   The time to wait for an answer after the only attempt when there are no retry backoffs.
    * @param retryBackoffs     The durations to wait between retrying outgoing messages.
    * @param registrationTtl   The duration after which a bulb registration is refreshed.
    * @param knownDevices      The known device addresses for discovering lights across subnets.
@@ -109,6 +139,11 @@ object Configuration:
     registrationTtl: FiniteDuration = DefaultRegistrationTtl,
     purgeTimeout: FiniteDuration = DefaultPurgeTimeout,
     settingsMaxAge: FiniteDuration = DefaultSettingsMaxAge,
+    coalesceWindow: FiniteDuration = DefaultCoalesceWindow,
+    burstPacing: FiniteDuration = DefaultBurstPacing,
+    invocationTimeout: FiniteDuration = DefaultInvocationTimeout,
+    guardHeadroom: FiniteDuration = DefaultGuardHeadroom,
+    responseTimeout: FiniteDuration = DefaultResponseTimeout,
     retryBackoffs: Iterable[FiniteDuration] = DefaultRetryBackoffs,
     knownDevices: Iterable[InetAddress] = DefaultKnownDevices
   ): Task[Configuration] =
@@ -119,6 +154,11 @@ object Configuration:
       validRegistrationTtl(registrationTtl)  validate
       validPurgeTimeout(purgeTimeout) validate
       validSettingsMaxAge(settingsMaxAge) validate
+      validCoalesceWindow(coalesceWindow) validate
+      validBurstPacing(burstPacing) validate
+      validInvocationTimeout(invocationTimeout) validate
+      validGuardHeadroom(guardHeadroom) validate
+      validResponseTimeout(responseTimeout) validate
       validRetryBackoffs(retryBackoffs)map { _ =>
       Configuration(
         incomingWindow,
@@ -129,6 +169,11 @@ object Configuration:
         registrationTtl,
         purgeTimeout,
         settingsMaxAge,
+        coalesceWindow,
+        burstPacing,
+        invocationTimeout,
+        guardHeadroom,
+        responseTimeout,
         retryBackoffs.toList,
         knownDevices.toSet
       )
@@ -187,6 +232,51 @@ object Configuration:
   private def validSettingsMaxAge(settingsMaxAge: FiniteDuration): Task[Unit] =
     ZIO.fail(IllegalArgumentException(s"Invalid settings max age: $settingsMaxAge."))
       .unless(settingsMaxAge > Duration.Zero).unit
+
+  /**
+   * Validates that the coalesce window is a non-negative duration.
+   *
+   * @param coalesceWindow The coalesce window to validate.
+   */
+  private def validCoalesceWindow(coalesceWindow: FiniteDuration): Task[Unit] =
+    ZIO.fail(IllegalArgumentException(s"Invalid coalesce window: $coalesceWindow."))
+      .unless(coalesceWindow >= Duration.Zero).unit
+
+  /**
+   * Validates that the burst pacing is a non-negative duration.
+   *
+   * @param burstPacing The burst pacing to validate.
+   */
+  private def validBurstPacing(burstPacing: FiniteDuration): Task[Unit] =
+    ZIO.fail(IllegalArgumentException(s"Invalid burst pacing: $burstPacing."))
+      .unless(burstPacing >= Duration.Zero).unit
+
+  /**
+   * Validates that the invocation timeout is a positive duration.
+   *
+   * @param invocationTimeout The invocation timeout to validate.
+   */
+  private def validInvocationTimeout(invocationTimeout: FiniteDuration): Task[Unit] =
+    ZIO.fail(IllegalArgumentException(s"Invalid invocation timeout: $invocationTimeout."))
+      .unless(invocationTimeout > Duration.Zero).unit
+
+  /**
+   * Validates that the guard headroom is a non-negative duration.
+   *
+   * @param guardHeadroom The guard headroom to validate.
+   */
+  private def validGuardHeadroom(guardHeadroom: FiniteDuration): Task[Unit] =
+    ZIO.fail(IllegalArgumentException(s"Invalid guard headroom: $guardHeadroom."))
+      .unless(guardHeadroom >= Duration.Zero).unit
+
+  /**
+   * Validates that the response timeout is a positive duration.
+   *
+   * @param responseTimeout The response timeout to validate.
+   */
+  private def validResponseTimeout(responseTimeout: FiniteDuration): Task[Unit] =
+    ZIO.fail(IllegalArgumentException(s"Invalid response timeout: $responseTimeout."))
+      .unless(responseTimeout > Duration.Zero).unit
 
   /**
    * Validates that the retry backoffs are all positive durations.

@@ -166,7 +166,17 @@ object LightingLive:
    */
   def make(configuration: Configuration, clock: Clock, network: Network): URIO[Scope, Lighting] = for
     store <- Devices.make
-    dispatcher <- Dispatcher.make(configuration.retryBackoffs.map(Duration.fromScala), store, network, clock)
+    dispatcher <- Dispatcher.make(
+      Duration.fromScala(configuration.coalesceWindow),
+      Duration.fromScala(configuration.burstPacing),
+      Duration.fromScala(configuration.invocationTimeout),
+      Duration.fromScala(configuration.guardHeadroom),
+      Duration.fromScala(configuration.responseTimeout),
+      configuration.retryBackoffs.map(Duration.fromScala),
+      store,
+      network,
+      clock
+    )
     registrar = Registrar(Duration.fromScala(configuration.registrationTtl), store, dispatcher, network, clock)
     receiver = Receiver(Duration.fromScala(configuration.settingsMaxAge), store, dispatcher, registrar, network, clock)
     housekeeper = Housekeeper(

@@ -34,14 +34,22 @@ import protocol.*
  * request, waits, and sends it again for each entry in `retryWaits`. It stops when [[complete]] or [[cancel]] finishes
  * the invocation, or when the waits run out.
  *
- * @param retryWaits  The time to wait after each attempt; there is one attempt per wait.
- * @param store       The known devices.
- * @param network     The network service.
- * @param clock       The clock service.
- * @param invocations The invocations in flight by correlation ID.
- * @param lastSent    The time an update was last sent to each device.
+ * @param coalesceWindow    The minimum time between updates sent to the same device.
+ * @param burstPacing       The delay between consecutive requests when one request goes to many devices.
+ * @param invocationTimeout The time after which an invocation is considered abandoned.
+ * @param guardHeadroom     The extra time optimistic state stays guarded after the last attempt is due an answer.
+ * @param retryWaits        The time to wait after each attempt; there is one attempt after every wait except the last.
+ * @param store             The known devices.
+ * @param network           The network service.
+ * @param clock             The clock service.
+ * @param invocations       The invocations in flight by correlation ID.
+ * @param lastSent          The time an update was last sent to each device.
  */
 private final class Dispatcher private(
+  coalesceWindow: Duration,
+  burstPacing: Duration,
+  invocationTimeout: Duration,
+  guardHeadroom: Duration,
   retryWaits: List[Duration],
   store: Devices,
   network: Network,
@@ -50,10 +58,8 @@ private final class Dispatcher private(
   lastSent: ConcurrentMap[MacAddress, Long]
 ):
 
-  import Dispatcher.*
-
   /** How long optimistic state is guarded: until every attempt has had its chance to be answered, plus headroom. */
-  private val guardMillis: Long = retryWaits.map(_.toMillis).sum + GuardHeadroomMillis
+  private val guardMillis: Long = retryWaits.map(_.toMillis).sum + guardHeadroom.toMillis
 
   /**
    * Sends a request that does not carry an update, replacing any in-flight request with the same method.
@@ -153,7 +159,7 @@ private final class Dispatcher private(
   def expireStale(now: Long): UIO[Unit] = for
     inFlight <- invocations.toList
     _ <- ZIO.foreachDiscard(inFlight) { (id, invocation) =>
-      ZIO.when(invocation.issuedAt < now - InvocationTimeoutMillis)(invocation.cancel *> invocations.remove(id))
+      ZIO.when(invocation.issuedAt < now - invocationTimeout.toMillis)(invocation.cancel *> invocations.remove(id))
     }
   yield ()
 
@@ -175,7 +181,7 @@ private final class Dispatcher private(
    */
   private def start(targets: Iterable[MacAddress], request: Request, update: Option[Update], now: Long): UIO[Unit] =
     ZIO.foreachDiscard(targets.zipWithIndex) { (target, index) =>
-      val pacing = if update.isEmpty then BurstPacingMillis * index else 0L
+      val pacing = if update.isEmpty then burstPacing.toMillis * index else 0L
       for
         invocation <- Invocation.make(target, now, request.method, update)
         _ <- invocations.put(invocation.id, invocation)
@@ -198,7 +204,7 @@ private final class Dispatcher private(
       for
         now <- clock.millis
         previous <- lastSent.get(invocation.target)
-        wait = previous.fold(0L)(previous => Math.max(0L, CoalesceWindowMillis - (now - previous)))
+        wait = previous.fold(0L)(previous => Math.max(0L, coalesceWindow.toMillis - (now - previous)))
         _ <- ZIO.when(wait > 0)(ZIO.sleep(Duration.fromMillis(wait)))
         sentAt <- clock.millis
         _ <- lastSent.put(invocation.target, sentAt)
@@ -251,33 +257,43 @@ private final class Dispatcher private(
  */
 private object Dispatcher:
 
-  /** The minimum time between updates sent to the same device. */
-  private val CoalesceWindowMillis: Long = 50L
-
-  /** The delay between consecutive requests when one request goes to many devices. */
-  private val BurstPacingMillis: Long = 5L
-
-  /** The time after which an invocation is considered abandoned. */
-  private val InvocationTimeoutMillis: Long = 30_000L
-
-  /** The extra time optimistic state stays guarded after the last attempt has had its chance to be answered. */
-  private val GuardHeadroomMillis: Long = 500L
-
-  /** The wait used after the only attempt when no retry backoffs are configured. */
-  private val DefaultWait: Duration = Duration.fromMillis(500L)
-
   /**
    * Creates a dispatcher.
    *
-   * @param retryBackoffs The time to wait before each retry. After the final retry, the last backoff is waited again
-   *                      to give it time to be answered.
-   * @param store         The known devices.
-   * @param network       The network service.
-   * @param clock         The clock service.
+   * @param coalesceWindow    The minimum time between updates sent to the same device.
+   * @param burstPacing       The delay between consecutive requests when one request goes to many devices.
+   * @param invocationTimeout The time after which an invocation is considered abandoned.
+   * @param guardHeadroom     The extra time optimistic state stays guarded after the last attempt is due an answer.
+   * @param responseTimeout   The time to wait for an answer after the only attempt when there are no retry backoffs.
+   * @param retryBackoffs     The time to wait before each retry. After the final retry, the last backoff is waited
+   *                          again to give it time to be answered.
+   * @param store             The known devices.
+   * @param network           The network service.
+   * @param clock             The clock service.
    * @return A new dispatcher.
    */
-  def make(retryBackoffs: List[Duration], store: Devices, network: Network, clock: Clock): UIO[Dispatcher] = for
+  def make(
+    coalesceWindow: Duration,
+    burstPacing: Duration,
+    invocationTimeout: Duration,
+    guardHeadroom: Duration,
+    responseTimeout: Duration,
+    retryBackoffs: List[Duration],
+    store: Devices,
+    network: Network,
+    clock: Clock
+  ): UIO[Dispatcher] = for
     invocations <- ConcurrentMap.make[Int, Invocation]()
     lastSent <- ConcurrentMap.make[MacAddress, Long]()
-    retryWaits = retryBackoffs :+ retryBackoffs.lastOption.getOrElse(DefaultWait)
-  yield Dispatcher(retryWaits, store, network, clock, invocations, lastSent)
+  yield Dispatcher(
+    coalesceWindow,
+    burstPacing,
+    invocationTimeout,
+    guardHeadroom,
+    retryBackoffs :+ responseTimeout,
+    store,
+    network,
+    clock,
+    invocations,
+    lastSent
+  )
