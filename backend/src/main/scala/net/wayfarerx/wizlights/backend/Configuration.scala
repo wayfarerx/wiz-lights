@@ -21,7 +21,7 @@ import java.net.InetAddress
 
 import scala.concurrent.duration.*
 
-import zio.{Task, ZIO}
+import zio.{IO, ZIO}
 
 /**
  * The configuration properties for the backend.
@@ -146,7 +146,7 @@ object Configuration:
     responseTimeout: FiniteDuration = DefaultResponseTimeout,
     retryBackoffs: Iterable[FiniteDuration] = DefaultRetryBackoffs,
     knownDevices: Iterable[InetAddress] = DefaultKnownDevices
-  ): Task[Configuration] =
+  ): IO[IllegalArgumentException, Configuration] =
     validNetworkPort(commandPort) validate
       validNetworkPort(listenerPort) validate
       validDiscoveryInterval(discoveryInterval) validate
@@ -184,7 +184,7 @@ object Configuration:
    *
    * @param networkPort The network port to validate.
    */
-  private def validNetworkPort(networkPort: Int): Task[Unit] =
+  private def validNetworkPort(networkPort: Int): IO[IllegalArgumentException, Unit] =
     ZIO.fail(IllegalArgumentException(s"Invalid network port: $networkPort."))
       .unless(networkPort >= 1 && networkPort <= 65535).unit
 
@@ -193,7 +193,7 @@ object Configuration:
    *
    * @param discoveryInterval The discovery interval to validate.
    */
-  private def validDiscoveryInterval(discoveryInterval: FiniteDuration): Task[Unit] =
+  private def validDiscoveryInterval(discoveryInterval: FiniteDuration): IO[IllegalArgumentException, Unit] =
     ZIO.fail(IllegalArgumentException(s"Invalid discovery interval: $discoveryInterval."))
       .unless(discoveryInterval > Duration.Zero).unit
 
@@ -202,7 +202,7 @@ object Configuration:
    *
    * @param refreshInterval The refresh interval to validate.
    */
-  private def validRefreshInterval(refreshInterval: FiniteDuration): Task[Unit] =
+  private def validRefreshInterval(refreshInterval: FiniteDuration): IO[IllegalArgumentException, Unit] =
     ZIO.fail(IllegalArgumentException(s"Invalid refresh interval: $refreshInterval."))
       .unless(refreshInterval > Duration.Zero).unit
 
@@ -211,7 +211,7 @@ object Configuration:
    *
    * @param registrationTtl The registration TTL to validate.
    */
-  private def validRegistrationTtl(registrationTtl: FiniteDuration): Task[Unit] =
+  private def validRegistrationTtl(registrationTtl: FiniteDuration): IO[IllegalArgumentException, Unit] =
     ZIO.fail(IllegalArgumentException(s"Invalid registration TTL: $registrationTtl."))
       .unless(registrationTtl > Duration.Zero).unit
 
@@ -220,7 +220,7 @@ object Configuration:
    *
    * @param purgeTimeout The purge timeout to validate.
    */
-  private def validPurgeTimeout(purgeTimeout: FiniteDuration): Task[Unit] =
+  private def validPurgeTimeout(purgeTimeout: FiniteDuration): IO[IllegalArgumentException, Unit] =
     ZIO.fail(IllegalArgumentException(s"Invalid purge timeout: $purgeTimeout."))
       .unless(purgeTimeout > Duration.Zero).unit
 
@@ -229,7 +229,7 @@ object Configuration:
    *
    * @param settingsMaxAge The settings max age to validate.
    */
-  private def validSettingsMaxAge(settingsMaxAge: FiniteDuration): Task[Unit] =
+  private def validSettingsMaxAge(settingsMaxAge: FiniteDuration): IO[IllegalArgumentException, Unit] =
     ZIO.fail(IllegalArgumentException(s"Invalid settings max age: $settingsMaxAge."))
       .unless(settingsMaxAge > Duration.Zero).unit
 
@@ -238,7 +238,7 @@ object Configuration:
    *
    * @param coalesceWindow The coalesce window to validate.
    */
-  private def validCoalesceWindow(coalesceWindow: FiniteDuration): Task[Unit] =
+  private def validCoalesceWindow(coalesceWindow: FiniteDuration): IO[IllegalArgumentException, Unit] =
     ZIO.fail(IllegalArgumentException(s"Invalid coalesce window: $coalesceWindow."))
       .unless(coalesceWindow >= Duration.Zero).unit
 
@@ -247,7 +247,7 @@ object Configuration:
    *
    * @param burstPacing The burst pacing to validate.
    */
-  private def validBurstPacing(burstPacing: FiniteDuration): Task[Unit] =
+  private def validBurstPacing(burstPacing: FiniteDuration): IO[IllegalArgumentException, Unit] =
     ZIO.fail(IllegalArgumentException(s"Invalid burst pacing: $burstPacing."))
       .unless(burstPacing >= Duration.Zero).unit
 
@@ -256,7 +256,7 @@ object Configuration:
    *
    * @param invocationTimeout The invocation timeout to validate.
    */
-  private def validInvocationTimeout(invocationTimeout: FiniteDuration): Task[Unit] =
+  private def validInvocationTimeout(invocationTimeout: FiniteDuration): IO[IllegalArgumentException, Unit] =
     ZIO.fail(IllegalArgumentException(s"Invalid invocation timeout: $invocationTimeout."))
       .unless(invocationTimeout > Duration.Zero).unit
 
@@ -265,7 +265,7 @@ object Configuration:
    *
    * @param guardHeadroom The guard headroom to validate.
    */
-  private def validGuardHeadroom(guardHeadroom: FiniteDuration): Task[Unit] =
+  private def validGuardHeadroom(guardHeadroom: FiniteDuration): IO[IllegalArgumentException, Unit] =
     ZIO.fail(IllegalArgumentException(s"Invalid guard headroom: $guardHeadroom."))
       .unless(guardHeadroom >= Duration.Zero).unit
 
@@ -274,7 +274,7 @@ object Configuration:
    *
    * @param responseTimeout The response timeout to validate.
    */
-  private def validResponseTimeout(responseTimeout: FiniteDuration): Task[Unit] =
+  private def validResponseTimeout(responseTimeout: FiniteDuration): IO[IllegalArgumentException, Unit] =
     ZIO.fail(IllegalArgumentException(s"Invalid response timeout: $responseTimeout."))
       .unless(responseTimeout > Duration.Zero).unit
 
@@ -283,14 +283,14 @@ object Configuration:
    *
    * @param retryBackoffs The retry backoffs to validate.
    */
-  private def validRetryBackoffs(retryBackoffs: Iterable[FiniteDuration]): Task[Unit] =
-    retryBackoffs.foldLeft[Task[Unit]](ZIO.unit)((u, r) => u validate validRetryBackoff(r))
+  private def validRetryBackoffs(retryBackoffs: Iterable[FiniteDuration]): IO[IllegalArgumentException, Unit] =
+    retryBackoffs.foldLeft[IO[IllegalArgumentException, Unit]](ZIO.unit)((u, r) => u validate validRetryBackoff(r))
 
   /**
    * Validates that a retry backoff is a positive duration.
    *
    * @param retryBackoff The retry backoff to validate.
    */
-  private def validRetryBackoff(retryBackoff: FiniteDuration): Task[Unit] =
+  private def validRetryBackoff(retryBackoff: FiniteDuration): IO[IllegalArgumentException, Unit] =
     ZIO.fail(IllegalArgumentException(s"Invalid retry backoff: $retryBackoff."))
       .unless(retryBackoff > Duration.Zero).unit
