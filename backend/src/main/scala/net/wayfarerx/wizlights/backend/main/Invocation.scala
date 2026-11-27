@@ -99,10 +99,11 @@ private object Invocation:
    * @param update The update the request carries, if any.
    * @return A new invocation.
    */
-  def make(target: MacAddress, now: Long, method: String, update: Option[Update]): UIO[Invocation] = for
-    id <- nextId
-    phase <- Ref.make[Phase](Phase.Pending)
-  yield Invocation(id, target, now, method, update, phase)
+  def make(target: MacAddress, now: Long, method: String, update: Option[Update]): UIO[Invocation] =
+    for
+      id <- nextId
+      phase <- Ref.make[Phase](Phase.Pending)
+    yield Invocation(id, target, now, method, update, phase)
 
   /** Generates the next available invocation ID, which is always positive. */
   private def nextId: UIO[Int] =

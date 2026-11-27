@@ -21,7 +21,6 @@ package main
 import java.net.InetAddress
 
 import model.*
-import service.*
 
 /**
  * Internal record representing the accumulated state of a light.
@@ -330,7 +329,9 @@ private case class State(
                         else if clr.warm > 0 && clr.cool == 0 then Temperature.Warmest
                         else
                           val total = clr.cool + clr.warm
-                          val kelvin = Temperature.Warmest + ((clr.cool.toDouble / total) * (Temperature.Coolest - Temperature.Warmest)).toInt
+                          val kelvin = Temperature.Warmest + {
+                            (clr.cool.toDouble / total) * (Temperature.Coolest - Temperature.Warmest)
+                          }.toInt
                           Temperature.from(kelvin).getOrElse(Temperature.Medium)
                       (None, None, Some(derivedTemp), None)
                     case Some(clr) =>

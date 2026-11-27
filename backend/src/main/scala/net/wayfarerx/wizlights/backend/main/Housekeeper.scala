@@ -37,6 +37,9 @@ import protocol.*
  * @param discoveryInterval The time between discovery attempts.
  * @param purgeTimeout      The time after which a silent device is forgotten.
  * @param settingsMaxAge    The age after which device settings are read again.
+ * @param inactivityFactor  The number of discovery intervals a silent device has before it is marked unreachable.
+ * @param purgeFactor       The number of discovery intervals between purges.
+ * @param topologyDebounce  The time to wait for the local network topology to settle before reacting to it.
  * @param knownDevices      The IP addresses of devices that broadcasts do not reach.
  * @param store             The known devices.
  * @param dispatcher        The dispatcher that sends requests to devices.
@@ -48,6 +51,9 @@ private final class Housekeeper(
   discoveryInterval: Duration,
   purgeTimeout: Duration,
   settingsMaxAge: Duration,
+  inactivityFactor: Double,
+  purgeFactor: Double,
+  topologyDebounce: Duration,
   knownDevices: Set[InetAddress],
   store: Devices,
   dispatcher: Dispatcher,
@@ -56,18 +62,16 @@ private final class Housekeeper(
   clock: Clock
 ):
 
-  import Housekeeper.*
-
   /** The time after which a silent device is marked unreachable. */
-  private val inactiveAfterMillis: Long = (discoveryInterval.toMillis * InactivityFactor).toLong
+  private val inactiveAfterMillis: Long = (discoveryInterval.toMillis * inactivityFactor).toLong
 
   /** The time between purges, chosen so purges do not line up with discovery attempts. */
-  private val purgeInterval: Duration = Duration.fromNanos((discoveryInterval.toNanos * PurgeFactor).toLong)
+  private val purgeInterval: Duration = Duration.fromNanos((discoveryInterval.toNanos * purgeFactor).toLong)
 
   /** Starts all background work, which stops when the scope closes. */
   def run: URIO[Scope, Unit] = for
     _ <- network.events
-      .debounce(TopologyDebounce)
+      .debounce(topologyDebounce)
       .mapZIO(_ => registrar.forceAll *> discover)
       .runDrain
       .forkScoped
@@ -120,17 +124,3 @@ private final class Housekeeper(
     }
     _ <- dispatcher.send(staleSettings, GetSystemConfigRequest())
   yield ()
-
-/**
- * Constants for housekeepers.
- */
-private object Housekeeper:
-
-  /** The number of discovery intervals a device may be silent for before it is marked unreachable. */
-  private val InactivityFactor: Double = 2.5
-
-  /** The number of discovery intervals between purges. */
-  private val PurgeFactor: Double = Math.PI
-
-  /** The time to wait for the local network topology to settle before reacting to it. */
-  private val TopologyDebounce: Duration = Duration.fromMillis(500L)

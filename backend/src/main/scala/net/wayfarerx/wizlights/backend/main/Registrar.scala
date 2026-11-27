@@ -28,6 +28,7 @@ import protocol.*
  * Keeps this controller registered with devices, so they push their state changes to it.
  *
  * @param registrationTtl The time a registration lasts on a device.
+ * @param renewalFraction The fraction of the registration TTL after which a registration is renewed.
  * @param store           The known devices.
  * @param dispatcher      The dispatcher that sends registration requests.
  * @param network         The network service.
@@ -35,13 +36,12 @@ import protocol.*
  */
 private final class Registrar(
   registrationTtl: Duration,
+  renewalFraction: Double,
   store: Devices,
   dispatcher: Dispatcher,
   network: Network,
   clock: Clock
 ):
-
-  import Registrar.*
 
   /** How often registrations should be checked, which is twice per registration lifetime. */
   val refreshInterval: Duration = registrationTtl.dividedBy(2)
@@ -72,32 +72,22 @@ private final class Registrar(
    * @param targets The MAC addresses of the devices.
    * @param force   True to register even with devices that are not due.
    */
-  private def register(targets: Iterable[MacAddress], force: Boolean): UIO[Unit] = for
-    now <- clock.millis
-    cutoff = now - (registrationTtl.toMillis * RenewalFraction).toLong
-    devices <- store.snapshot
-    withLocalhosts <- ZIO.foreach(targets.toList) { target =>
-      val inetAddress = devices.get(target).flatMap(_.inetAddress)
-      inetAddress.fold(ZIO.none)(network.localhost).map(target -> _)
-    }
-    due = withLocalhosts.filter { (target, localhost) =>
-      force || devices.get(target).forall(_.needsRegistration(cutoff, localhost.map(_._2)))
-    }
-    _ <- ZIO.foreachDiscard(due.groupMap(_._2)(_._1)) {
-      case (Some((localMac, localIp)), targets) =>
-        dispatcher.send(targets, RegistrationRequest(localMac, localIp))
-      case (None, targets) =>
-        ZIO.logWarning(s"Unable to register with ${targets.mkString(", ")}: local host address unavailable.")
-    }
-  yield ()
-
-/**
- * Constants for registrars.
- */
-private object Registrar:
-
-  /**
-   * The fraction of the registration lifetime after which a registration is renewed. Checks run every half lifetime,
-   * so renewing at a little under half means a registration is always renewed before it expires.
-   */
-  private val RenewalFraction: Double = 0.45
+  private def register(targets: Iterable[MacAddress], force: Boolean): UIO[Unit] =
+    for
+      now <- clock.millis
+      cutoff = now - (registrationTtl.toMillis * renewalFraction).toLong
+      devices <- store.snapshot
+      withLocalhosts <- ZIO.foreach(targets.toList) { target =>
+        val inetAddress = devices.get(target).flatMap(_.inetAddress)
+        inetAddress.fold(ZIO.none)(network.localhost).map(target -> _)
+      }
+      due = withLocalhosts.filter { (target, localhost) =>
+        force || devices.get(target).forall(_.needsRegistration(cutoff, localhost.map(_._2)))
+      }
+      _ <- ZIO.foreachDiscard(due.groupMap(_._2)(_._1)) {
+        case (Some((localMac, localIp)), targets) =>
+          dispatcher.send(targets, RegistrationRequest(localMac, localIp))
+        case (None, targets) =>
+          ZIO.logWarning(s"Unable to register with ${targets.mkString(", ")}: local host address unavailable.")
+      }
+    yield ()

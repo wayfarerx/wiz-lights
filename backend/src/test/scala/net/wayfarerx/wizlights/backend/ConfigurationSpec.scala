@@ -47,6 +47,10 @@ object ConfigurationSpec extends ZIOSpecDefault:
         config.invocationTimeout == Configuration.DefaultInvocationTimeout,
         config.guardHeadroom == Configuration.DefaultGuardHeadroom,
         config.responseTimeout == Configuration.DefaultResponseTimeout,
+        config.inactivityFactor == Configuration.DefaultInactivityFactor,
+        config.purgeFactor == Configuration.DefaultPurgeFactor,
+        config.topologyDebounce == Configuration.DefaultTopologyDebounce,
+        config.renewalFraction == Configuration.DefaultRenewalFraction,
         config.retryBackoffs == Configuration.DefaultRetryBackoffs,
         config.knownDevices == Configuration.DefaultKnownDevices
       )
@@ -72,6 +76,10 @@ object ConfigurationSpec extends ZIOSpecDefault:
           invocationTimeout = 45.seconds,
           guardHeadroom = 250.milliseconds,
           responseTimeout = 750.milliseconds,
+          inactivityFactor = 3.0,
+          purgeFactor = 4.0,
+          topologyDebounce = 1.second,
+          renewalFraction = 0.4,
           retryBackoffs = customBackoffs,
           knownDevices = customDevices
         )
@@ -89,17 +97,21 @@ object ConfigurationSpec extends ZIOSpecDefault:
         config.invocationTimeout == 45.seconds,
         config.guardHeadroom == 250.milliseconds,
         config.responseTimeout == 750.milliseconds,
+        config.inactivityFactor == 3.0,
+        config.purgeFactor == 4.0,
+        config.topologyDebounce == 1.second,
+        config.renewalFraction == 0.4,
         config.retryBackoffs == customBackoffs,
         config.knownDevices == customDevices.toSet,
         config == config,
         config.hashCode == config.hashCode,
         config.toString.contains("Configuration"),
         config match
-          case Configuration(iw, cp, lp, di, ri, rt, pt, sm, cw, bp, it, gh, rs, rb, kd) =>
+          case Configuration(iw, cp, lp, di, ri, rt, pt, sm, cw, bp, it, gh, rs, ia, pf, td, rf, rb, kd) =>
             iw == 1000 && cp == 12345 && lp == 12346 &&
               di == 10.seconds && ri == 15.seconds && rt == 2.minutes && pt == 1.minute && sm == 30.minutes &&
               cw == 75.milliseconds && bp == 10.milliseconds && it == 45.seconds && gh == 250.milliseconds &&
-              rs == 750.milliseconds &&
+              rs == 750.milliseconds && ia == 3.0 && pf == 4.0 && td == 1.second && rf == 0.4 &&
               rb == customBackoffs && kd == customDevices.toSet
       )
     },
@@ -202,6 +214,37 @@ object ConfigurationSpec extends ZIOSpecDefault:
         negative <- Configuration.make(responseTimeout = -1.second).exit
       yield assert(zero)(fails(isSubtype[IllegalArgumentException](anything))) &&
         assert(negative)(fails(isSubtype[IllegalArgumentException](anything)))
+    },
+    test("reject invalid inactivity factors") {
+      for
+        zero <- Configuration.make(inactivityFactor = 0.0).exit
+        negative <- Configuration.make(inactivityFactor = -1.0).exit
+      yield assert(zero)(fails(isSubtype[IllegalArgumentException](anything))) &&
+        assert(negative)(fails(isSubtype[IllegalArgumentException](anything)))
+    },
+    test("reject invalid purge factors") {
+      for
+        zero <- Configuration.make(purgeFactor = 0.0).exit
+        negative <- Configuration.make(purgeFactor = -1.0).exit
+      yield assert(zero)(fails(isSubtype[IllegalArgumentException](anything))) &&
+        assert(negative)(fails(isSubtype[IllegalArgumentException](anything)))
+    },
+    test("accept zero topology debounces") {
+      for
+        config <- Configuration.make(topologyDebounce = Duration.Zero)
+      yield assertTrue(config.topologyDebounce == Duration.Zero)
+    },
+    test("reject invalid topology debounces") {
+      for
+        negative <- Configuration.make(topologyDebounce = -1.millisecond).exit
+      yield assert(negative)(fails(isSubtype[IllegalArgumentException](anything)))
+    },
+    test("reject invalid renewal fractions") {
+      for
+        zero <- Configuration.make(renewalFraction = 0.0).exit
+        half <- Configuration.make(renewalFraction = 0.5).exit
+      yield assert(zero)(fails(isSubtype[IllegalArgumentException](anything))) &&
+        assert(half)(fails(isSubtype[IllegalArgumentException](anything)))
     },
     test("support empty retry backoffs") {
       for

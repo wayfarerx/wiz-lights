@@ -209,7 +209,7 @@ private final class Receiver(
     for
       now <- clock.millis
       changes <- interpret("sync pilot")(Changes.Pilot.from(payload, now))
-      _ <- ZIO.foreachDiscard(changes) { changes =>
+      _ <- ZIO.foreachDiscard[Any, Nothing, Changes.Pilot](changes) { changes =>
         val target = changes.macAddress :: Nil
         for
           _ <- ZIO.when(changes.source.exists(_ != Source.Udp))(dispatcher.cancel(target.toSet, _.hasUpdate))

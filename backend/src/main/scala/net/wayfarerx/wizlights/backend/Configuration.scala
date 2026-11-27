@@ -39,6 +39,10 @@ import zio.{IO, ZIO}
  * @param invocationTimeout The time after which an outgoing request is considered abandoned.
  * @param guardHeadroom     The extra time optimistic state stays guarded after the last attempt is due an answer.
  * @param responseTimeout   The time to wait for an answer after the only attempt when there are no retry backoffs.
+ * @param inactivityFactor  The number of discovery intervals a silent device has before it is marked unreachable.
+ * @param purgeFactor       The number of discovery intervals between purges.
+ * @param topologyDebounce  The time to wait for the local network topology to settle before reacting to it.
+ * @param renewalFraction   The fraction of the registration TTL after which a registration is renewed.
  * @param retryBackoffs     The durations to wait between retrying outgoing messages.
  * @param knownDevices      The known device addresses for discovering lights across subnets.
  */
@@ -56,6 +60,10 @@ case class Configuration private(
   invocationTimeout: FiniteDuration,
   guardHeadroom: FiniteDuration,
   responseTimeout: FiniteDuration,
+  inactivityFactor: Double,
+  purgeFactor: Double,
+  topologyDebounce: FiniteDuration,
+  renewalFraction: Double,
   retryBackoffs: List[FiniteDuration],
   knownDevices: Set[InetAddress]
 )
@@ -104,6 +112,21 @@ object Configuration:
   /** The default time to wait for an answer after the only attempt when there are no retry backoffs. */
   val DefaultResponseTimeout: FiniteDuration = 500.milliseconds
 
+  /** The default number of discovery intervals a device may be silent for before it is marked unreachable. */
+  val DefaultInactivityFactor: Double = 2.5
+
+  /** The default number of discovery intervals between purges, chosen so purges do not line up with discovery. */
+  val DefaultPurgeFactor: Double = Math.PI
+
+  /** The default time to wait for the local network topology to settle before reacting to it. */
+  val DefaultTopologyDebounce: FiniteDuration = 500.milliseconds
+
+  /**
+   * The default fraction of the registration TTL after which a registration is renewed. Checks run every half TTL,
+   * so renewing at a little under half means a registration is always renewed before it expires.
+   */
+  val DefaultRenewalFraction: Double = 0.45
+
   /** The default durations to wait between retrying outgoing messages. */
   val DefaultRetryBackoffs: List[FiniteDuration] = 200.milliseconds :: 350.milliseconds :: 500.milliseconds :: Nil
 
@@ -125,6 +148,10 @@ object Configuration:
    * @param invocationTimeout The time after which an outgoing request is considered abandoned.
    * @param guardHeadroom     The extra time optimistic state stays guarded after the last attempt is due an answer.
    * @param responseTimeout   The time to wait for an answer after the only attempt when there are no retry backoffs.
+   * @param inactivityFactor  The number of discovery intervals a silent device has before it is marked unreachable.
+   * @param purgeFactor       The number of discovery intervals between purges.
+   * @param topologyDebounce  The time to wait for the local network topology to settle before reacting to it.
+   * @param renewalFraction   The fraction of the registration TTL after which a registration is renewed.
    * @param retryBackoffs     The durations to wait between retrying outgoing messages.
    * @param registrationTtl   The duration after which a bulb registration is refreshed.
    * @param knownDevices      The known device addresses for discovering lights across subnets.
@@ -144,6 +171,10 @@ object Configuration:
     invocationTimeout: FiniteDuration = DefaultInvocationTimeout,
     guardHeadroom: FiniteDuration = DefaultGuardHeadroom,
     responseTimeout: FiniteDuration = DefaultResponseTimeout,
+    inactivityFactor: Double = DefaultInactivityFactor,
+    purgeFactor: Double = DefaultPurgeFactor,
+    topologyDebounce: FiniteDuration = DefaultTopologyDebounce,
+    renewalFraction: Double = DefaultRenewalFraction,
     retryBackoffs: Iterable[FiniteDuration] = DefaultRetryBackoffs,
     knownDevices: Iterable[InetAddress] = DefaultKnownDevices
   ): IO[IllegalArgumentException, Configuration] =
@@ -159,6 +190,10 @@ object Configuration:
       validInvocationTimeout(invocationTimeout) validate
       validGuardHeadroom(guardHeadroom) validate
       validResponseTimeout(responseTimeout) validate
+      validInactivityFactor(inactivityFactor) validate
+      validPurgeFactor(purgeFactor) validate
+      validTopologyDebounce(topologyDebounce) validate
+      validRenewalFraction(renewalFraction) validate
       validRetryBackoffs(retryBackoffs)map { _ =>
       Configuration(
         incomingWindow,
@@ -174,6 +209,10 @@ object Configuration:
         invocationTimeout,
         guardHeadroom,
         responseTimeout,
+        inactivityFactor,
+        purgeFactor,
+        topologyDebounce,
+        renewalFraction,
         retryBackoffs.toList,
         knownDevices.toSet
       )
@@ -277,6 +316,43 @@ object Configuration:
   private def validResponseTimeout(responseTimeout: FiniteDuration): IO[IllegalArgumentException, Unit] =
     ZIO.fail(IllegalArgumentException(s"Invalid response timeout: $responseTimeout."))
       .unless(responseTimeout > Duration.Zero).unit
+
+  /**
+   * Validates that the inactivity factor is a positive number.
+   *
+   * @param inactivityFactor The inactivity factor to validate.
+   */
+  private def validInactivityFactor(inactivityFactor: Double): IO[IllegalArgumentException, Unit] =
+    ZIO.fail(IllegalArgumentException(s"Invalid inactivity factor: $inactivityFactor."))
+      .unless(inactivityFactor > 0.0).unit
+
+  /**
+   * Validates that the purge factor is a positive number.
+   *
+   * @param purgeFactor The purge factor to validate.
+   */
+  private def validPurgeFactor(purgeFactor: Double): IO[IllegalArgumentException, Unit] =
+    ZIO.fail(IllegalArgumentException(s"Invalid purge factor: $purgeFactor."))
+      .unless(purgeFactor > 0.0).unit
+
+  /**
+   * Validates that the topology debounce is a non-negative duration.
+   *
+   * @param topologyDebounce The topology debounce to validate.
+   */
+  private def validTopologyDebounce(topologyDebounce: FiniteDuration): IO[IllegalArgumentException, Unit] =
+    ZIO.fail(IllegalArgumentException(s"Invalid topology debounce: $topologyDebounce."))
+      .unless(topologyDebounce >= Duration.Zero).unit
+
+  /**
+   * Validates that the renewal fraction is positive and less than one half, so registrations checked every half TTL
+   * are renewed before they expire.
+   *
+   * @param renewalFraction The renewal fraction to validate.
+   */
+  private def validRenewalFraction(renewalFraction: Double): IO[IllegalArgumentException, Unit] =
+    ZIO.fail(IllegalArgumentException(s"Invalid renewal fraction: $renewalFraction."))
+      .unless(renewalFraction > 0.0 && renewalFraction < 0.5).unit
 
   /**
    * Validates that the retry backoffs are all positive durations.

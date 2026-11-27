@@ -27,5 +27,5 @@ import zio.{Clock, UIO}
  */
 extension (clock: Clock)
 
-  /** Returns the wall time of this clock in milliseconds. */
-  private[main] def millis: UIO[Long] = clock.currentTime(TimeUnit.MILLISECONDS)
+  /** Returns the monotonic time of this clock in milliseconds. */
+  private[main] def millis: UIO[Long] = clock.nanoTime.map(TimeUnit.NANOSECONDS.toMillis)
