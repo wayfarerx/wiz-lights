@@ -27,7 +27,11 @@ import protocol.*
 /**
  * Keeps this controller registered with devices, so they push their state changes to it.
  *
+ * A registration is renewed when it ages, when either end of it moves, and when a registered device stops pushing,
+ * since that means the device has forgotten it no matter how recently it was made.
+ *
  * @param registrationTtl The time a registration lasts on a device.
+ * @param pushTimeout     The time without a push from a registered device after which it is registered with again.
  * @param renewalFraction The fraction of the registration TTL after which a registration is renewed.
  * @param store           The known devices.
  * @param dispatcher      The dispatcher that sends registration requests.
@@ -36,6 +40,7 @@ import protocol.*
  */
 private final class Registrar(
   registrationTtl: Duration,
+  pushTimeout: Duration,
   renewalFraction: Double,
   store: Devices,
   dispatcher: Dispatcher,
@@ -43,8 +48,8 @@ private final class Registrar(
   clock: Clock
 ):
 
-  /** How often registrations should be checked, which is twice per registration lifetime. */
-  val refreshInterval: Duration = registrationTtl.dividedBy(2)
+  /** How often registrations should be checked: twice per registration lifetime and twice per push timeout. */
+  val refreshInterval: Duration = Duration.fromMillis(Math.min(registrationTtl.toMillis, pushTimeout.toMillis)).dividedBy(2)
 
   /** Registers with every known device that is due for registration. */
   def refreshAll: UIO[Unit] = store.snapshot.flatMap(devices => refresh(devices.keys))
@@ -53,14 +58,29 @@ private final class Registrar(
   def forceAll: UIO[Unit] = store.snapshot.flatMap(devices => force(devices.keys))
 
   /**
-   * Registers with the specified devices that are due for registration.
+   * Asks every device this controller is registered with to stop pushing to it. Each request is sent once, without
+   * waiting for an answer, since this runs while the controller shuts down.
+   */
+  def deregisterAll: UIO[Unit] =
+    for
+      devices <- store.snapshot
+      registered = devices.values.filter(_.registration.isDefined).flatMap(_.inetAddress).toList
+      withLocalhosts <- ZIO.foreach(registered)(inetAddress => network.localhost(inetAddress).map(inetAddress -> _))
+      _ <- ZIO.foreachDiscard(withLocalhosts.collect { case (target, Some(localhost)) => localhost -> target }
+        .groupMap(_._1)(_._2)) { case ((localMac, localIp), targets) =>
+        network.publish(Outgoing.Send(targets.toSet, RegistrationRequest(localMac, localIp, register = false)))
+      }
+    yield ()
+
+  /**
+   * Registers with the specified devices that are due for registration, unless a registration is already in flight.
    *
    * @param targets The MAC addresses of the devices.
    */
   def refresh(targets: Iterable[MacAddress]): UIO[Unit] = register(targets, force = false)
 
   /**
-   * Registers with the specified devices.
+   * Registers with the specified devices, replacing any registration in flight.
    *
    * @param targets The MAC addresses of the devices.
    */
@@ -76,17 +96,19 @@ private final class Registrar(
     for
       now <- clock.millis
       cutoff = now - (registrationTtl.toMillis * renewalFraction).toLong
+      silenceCutoff = now - pushTimeout.toMillis
       devices <- store.snapshot
       withLocalhosts <- ZIO.foreach(targets.toList) { target =>
         val inetAddress = devices.get(target).flatMap(_.inetAddress)
         inetAddress.fold(ZIO.none)(network.localhost).map(target -> _)
       }
       due = withLocalhosts.filter { (target, localhost) =>
-        force || devices.get(target).forall(_.needsRegistration(cutoff, localhost.map(_._2)))
+        force || devices.get(target).forall(_.needsRegistration(cutoff, silenceCutoff, localhost.map(_._2)))
       }
       _ <- ZIO.foreachDiscard(due.groupMap(_._2)(_._1)) {
         case (Some((localMac, localIp)), targets) =>
-          dispatcher.send(targets, RegistrationRequest(localMac, localIp))
+          val request = RegistrationRequest(localMac, localIp)
+          if force then dispatcher.send(targets, request) else dispatcher.ensure(targets, request)
         case (None, targets) =>
           ZIO.logWarning(s"Unable to register with ${targets.mkString(", ")}: local host address unavailable.")
       }

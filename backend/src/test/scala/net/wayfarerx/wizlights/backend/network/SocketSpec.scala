@@ -184,7 +184,7 @@ object SocketSpec extends ZIOSpecDefault:
           group <- eventLoopGroup
           hub <- Hub.sliding[Incoming](16)
           port <- freePorts(1).map(_.head)
-          _ <- Socket.make(port, group, hub)
+          _ <- Socket.make(port, port, group, hub)
           incoming <- ZStream.fromHubScoped(hub)
           _ <- sendText(port, "not json")
           _ <- sendText(port, RegistrationText)
@@ -195,7 +195,7 @@ object SocketSpec extends ZIOSpecDefault:
         for
           group <- eventLoopGroup
           hub <- Hub.sliding[Incoming](16)
-          result <- Socket.make(70000, group, hub).exit
+          result <- Socket.make(70000, 70000, group, hub).exit
         yield assertTrue(result.isFailure)
       }
     )

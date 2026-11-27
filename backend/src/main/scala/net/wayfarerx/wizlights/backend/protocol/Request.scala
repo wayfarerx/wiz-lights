@@ -230,6 +230,43 @@ case class SetPilotRequest(
   /* Return a copy of this request but with the specified ID. */
   override def withId(id: Option[Int]): Self = copy(id = id)
 
+  /** Returns true if this request selects a mode: a scene, a color temperature or a color. */
+  def hasMode: Boolean =
+    sceneId.isDefined || temp.isDefined || r.isDefined || g.isDefined || b.isDefined || c.isDefined || w.isDefined
+
+  /**
+   * Returns this request as it should be sent: a request that turns a device off sends nothing else.
+   */
+  def effective: SetPilotRequest =
+    if state.contains(false) then SetPilotRequest(state = Some(false), id = id) else this
+
+  /**
+   * Returns one request with the effect of this request followed by the next one. A mode in the next request replaces
+   * the mode in this one, and every other field in the next request replaces the same field in this one. Turning a
+   * device off keeps the other fields, so turning it back on later restores them; [[effective]] drops them on send.
+   *
+   * @param next The request that follows this one.
+   * @return One request with the effect of both.
+   */
+  def andThen(next: SetPilotRequest): SetPilotRequest =
+    val base =
+      if next.hasMode then
+        copy(sceneId = None, speed = None, temp = None, r = None, g = None, b = None, c = None, w = None)
+      else this
+    SetPilotRequest(
+      state = next.state.orElse(base.state),
+      dimming = next.dimming.orElse(base.dimming),
+      sceneId = next.sceneId.orElse(base.sceneId),
+      speed = next.speed.orElse(base.speed),
+      temp = next.temp.orElse(base.temp),
+      r = next.r.orElse(base.r),
+      g = next.g.orElse(base.g),
+      b = next.b.orElse(base.b),
+      c = next.c.orElse(base.c),
+      w = next.w.orElse(base.w),
+      id = next.id.orElse(base.id)
+    )
+
 /**
  * Definitions associated with set pilot requests.
  */

@@ -157,7 +157,8 @@ object LightingLive:
   }
 
   /**
-   * Creates a live lighting service whose background work runs until the scope closes.
+   * Creates a live lighting service whose background work runs until the scope closes. When it does, this controller
+   * deregisters from the devices, after the background work has stopped so nothing registers again.
    *
    * @param configuration The configuration to use.
    * @param clock         The clock service.
@@ -179,12 +180,14 @@ object LightingLive:
     )
     registrar = Registrar(
       Duration.fromScala(configuration.registrationTtl),
+      Duration.fromScala(configuration.pushTimeout),
       configuration.renewalFraction,
       store,
       dispatcher,
       network,
       clock
     )
+    _ <- ZIO.addFinalizer(registrar.deregisterAll)
     receiver = Receiver(Duration.fromScala(configuration.settingsMaxAge), store, dispatcher, registrar, network, clock)
     housekeeper = Housekeeper(
       Duration.fromScala(configuration.discoveryInterval),

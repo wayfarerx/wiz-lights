@@ -18,7 +18,8 @@ package net.wayfarerx.wizlights
 package backend
 package network
 
-import java.net.{InetAddress, InetSocketAddress, SocketException}
+import java.net.{DatagramPacket, DatagramSocket, InetAddress, InetSocketAddress, SocketException}
+import java.nio.charset.StandardCharsets
 
 import scala.concurrent.duration.*
 
@@ -26,7 +27,7 @@ import io.circe.syntax.*
 
 import io.netty.channel.embedded.EmbeddedChannel
 
-import zio.{Chunk, Hub, LogLevel, Queue, Scope, UIO, ZIO, ZLayer}
+import zio.{Chunk, Hub, LogLevel, Queue, Ref, Scope, UIO, ZIO, ZLayer}
 import zio.stream.SubscriptionRef
 import zio.test.*
 
@@ -50,14 +51,18 @@ object NetworkSpec extends ZIOSpecDefault:
    * Creates a network service over an embedded channel.
    *
    * @param topology The initial topology.
+   * @param route    Returns the local IP address that routes to a target, if any.
    * @return The network service, its topology, its embedded channel and its incoming hub.
    */
-  def embedded(topology: Topology): UIO[(NetworkLive, SubscriptionRef[Topology], EmbeddedChannel, Hub[Incoming])] =
+  def embedded(
+    topology: Topology,
+    route: InetAddress => UIO[Option[InetAddress]] = _ => ZIO.none
+  ): UIO[(NetworkLive, SubscriptionRef[Topology], EmbeddedChannel, Hub[Incoming])] =
     for
       topologyRef <- SubscriptionRef.make(topology)
       channel = EmbeddedChannel()
       hub <- Hub.sliding[Incoming](16)
-    yield (NetworkLive(topologyRef, Socket(Port, channel), hub), topologyRef, channel, hub)
+    yield (NetworkLive(topologyRef, Socket(Port, channel), hub, route), topologyRef, channel, hub)
 
   /** An interface used to detect when a subscription to topology events is active. */
   val probe: Interface = interface("665544332211", "172.16.0.1", 12)
@@ -92,6 +97,53 @@ object NetworkSpec extends ZIOSpecDefault:
           local <- network.localhost(InetAddress.ofLiteral("192.168.1.50"))
           remote <- network.localhost(InetAddress.ofLiteral("172.16.0.1"))
         yield assertTrue(local.contains("aabbccddeeff" -> "192.168.1.10"), remote.isEmpty)
+      },
+      test("localhost falls back to the routing table for targets on other subnets") {
+        val routed = InetAddress.ofLiteral("172.16.0.1")
+        val unknown = InetAddress.ofLiteral("172.16.0.2")
+        val route = Map(routed -> home.ipAddress, unknown -> InetAddress.ofLiteral("192.168.9.9"))
+        for
+          (network, _, _, _) <- embedded(Topology(List(home, work)), target => ZIO.succeed(route.get(target)))
+          viaRoute <- network.localhost(routed)
+          viaUnknownInterface <- network.localhost(unknown)
+          unrouted <- network.localhost(InetAddress.ofLiteral("172.16.0.3"))
+        yield assertTrue(
+          viaRoute.contains(home.macAndIpAddresses),
+          viaUnknownInterface.isEmpty,
+          unrouted.isEmpty
+        )
+      },
+      test("cached remembers route lookups until they are forgotten") {
+        val routed = InetAddress.ofLiteral("172.16.0.1")
+        val unrouted = InetAddress.ofLiteral("172.16.0.2")
+        for
+          lookups <- Ref.make(0)
+          routes <- Ref.make(Map.empty[InetAddress, Option[InetAddress]])
+          route = NetworkLive.cached(
+            target => lookups.update(_ + 1).as(Option.when(target == routed)(home.ipAddress)),
+            routes
+          )
+          first <- route(routed)
+          second <- route(routed)
+          missing <- route(unrouted)
+          missingAgain <- route(unrouted)
+          cachedLookups <- lookups.get
+          _ <- routes.set(Map.empty)
+          _ <- route(routed)
+          refreshedLookups <- lookups.get
+        yield assertTrue(
+          first.contains(home.ipAddress),
+          second.contains(home.ipAddress),
+          missing.isEmpty,
+          missingAgain.isEmpty,
+          cachedLookups == 2,
+          refreshedLookups == 3
+        )
+      },
+      test("route finds the local address that reaches a target") {
+        for
+          loopback <- NetworkLive.route(InetAddress.getLoopbackAddress)
+        yield assertTrue(loopback.exists(_.isLoopbackAddress))
       },
       test("publish sends messages to the topology's destinations") {
         val request = GetPilotRequest(Some(3))
@@ -139,15 +191,28 @@ object NetworkSpec extends ZIOSpecDefault:
           warnings <- logged(LogLevel.Warning)
         yield assertTrue(local.isEmpty, warnings.contains("Failed to discover the local network topology."))
       },
-      test("receive messages on both the command and listener ports") {
+      test("receive replies to commands and messages on the listener port") {
         for
           ports <- freePorts(2)
+          device <- ZIO.fromAutoCloseable(ZIO.attemptBlocking(DatagramSocket(ports.head)))
           network <- NetworkLive.make(16, ports.head, ports.last, 1.minute, ZIO.succeed(Topology.Empty))
           incoming <- network.subscribe
-          _ <- sendText(ports.head, RegistrationText)
+          reply <- ZIO.attemptBlocking {
+            val packet = DatagramPacket(new Array[Byte](1024), 1024)
+            device.setSoTimeout(10000)
+            device.receive(packet)
+            val bytes = RegistrationText.getBytes(StandardCharsets.UTF_8)
+            device.send(DatagramPacket(bytes, bytes.length, packet.getSocketAddress))
+            packet.getPort
+          }.fork
+          _ <- network.publish(Outgoing.Send(Set(InetAddress.getLoopbackAddress), GetPilotRequest()))
+          commandPort <- reply.join
           _ <- sendText(ports.last, RegistrationText)
           received <- incoming.take(2).runCollect
-        yield assertTrue(received == Chunk.fill(2)(Incoming(InetAddress.getLoopbackAddress, Registration)))
+        yield assertTrue(
+          commandPort != ports.head,
+          received == Chunk.fill(2)(Incoming(InetAddress.getLoopbackAddress, Registration))
+        )
       },
       test("layer provides a network service from the configuration") {
         for

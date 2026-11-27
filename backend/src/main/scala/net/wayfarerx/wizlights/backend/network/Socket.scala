@@ -36,9 +36,9 @@ import zio.stream.ZStream
 import protocol.{Request, Response}
 
 /**
- * A socket connected to a network port on all available interfaces.
+ * A socket bound on all available interfaces.
  *
- * @param port    The network port to connect to.
+ * @param port    The network port that requests are sent to.
  * @param channel The active network channel.
  */
 private[network] final class Socket(port: Int, channel: Channel):
@@ -71,12 +71,13 @@ private[network] object Socket:
   /**
    * Creates a new network socket.
    *
-   * @param port           The network port to connect to.
+   * @param port           The network port that requests are sent to.
+   * @param bindPort       The local network port to bind, or 0 for an ephemeral port.
    * @param eventLoopGroup The event loop group to use.
    * @param received       The hub to publish to when an incoming message is received.
    * @return A new network socket.
    */
-  def make(port: Int, eventLoopGroup: EventLoopGroup, received: Hub[Incoming]): RIO[Scope, Socket] =
+  def make(port: Int, bindPort: Int, eventLoopGroup: EventLoopGroup, received: Hub[Incoming]): RIO[Scope, Socket] =
     for
       bound <- Promise.make[Throwable, Channel]
       incoming = ZStream.asyncScoped[Any, Throwable, Incoming] { emit =>
@@ -88,7 +89,7 @@ private[network] object Socket:
               .option[java.lang.Boolean](ChannelOption.SO_BROADCAST, true)
               .option[java.lang.Boolean](ChannelOption.SO_REUSEADDR, true)
               .handler(Handler(emit))
-              .bind(port)
+              .bind(bindPort)
               .sync()
               .channel()
           )
@@ -109,7 +110,7 @@ private[network] object Socket:
    */
   def read(address: InetAddress, text: String): UIO[Option[Incoming]] =
     ZIO.fromEither(decode[Response](text)).map(response => Some(Incoming(address, response))).catchAllCause {
-      ZIO.logInfoCause("Failed to read an incoming message.", _).map(_ => None)
+      ZIO.logInfoCause("Failed to read an incoming message.", _).as(None)
     }
 
   /**

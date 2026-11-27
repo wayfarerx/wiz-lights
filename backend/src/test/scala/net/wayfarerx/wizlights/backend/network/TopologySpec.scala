@@ -117,6 +117,15 @@ object TopologySpec extends ZIOSpecDefault:
         )
       }
     ),
+    suite("interfaceAt")(
+      test("find the interface with an IP address") {
+        val topology = Topology(List(wide, narrow, other))
+        assertTrue(
+          topology.interfaceAt(narrow.ipAddress).contains(narrow),
+          topology.interfaceAt(InetAddress.ofLiteral("192.168.1.50")).isEmpty
+        )
+      }
+    ),
     suite("destinations")(
       test("broadcast to the interface broadcast addresses") {
         assertTrue(

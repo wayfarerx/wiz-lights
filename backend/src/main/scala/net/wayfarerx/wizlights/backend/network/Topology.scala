@@ -54,6 +54,15 @@ private[network] case class Topology(interfaces: List[Interface]):
     }
 
   /**
+   * Returns the local network interface with the specified IP address if there is one.
+   *
+   * @param address The IP address of the local interface.
+   * @return The local network interface with the IP address if there is one.
+   */
+  def interfaceAt(address: InetAddress): Option[Interface] =
+    interfaces.find(_.ipAddress == address)
+
+  /**
    * Resolves the destination addresses for an outgoing message.
    *
    * @param message The outgoing message to resolve destinations for.
@@ -150,6 +159,6 @@ private[network] object Topology:
       hardwareAddress <- ZIO.attemptBlocking {
         if interface.isUp && !interface.isLoopback then Option(interface.getHardwareAddress) else None
       }.catchAllCause(
-        ZIO.logWarningCause(s"Failed to inspect network interface: ${interface.getDisplayName}.", _).map(_ => None)
+        ZIO.logWarningCause(s"Failed to inspect network interface: ${interface.getDisplayName}.", _).as(None)
       )
     yield hardwareAddress.filter(_.length == 6).map(HexFormat.of.formatHex(_).toLowerCase)

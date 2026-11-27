@@ -28,10 +28,11 @@ private enum Completion:
   /**
    * The response answers a request that was still in flight.
    *
-   * @param update   The update the request carried, if any.
+   * @param id       The correlation ID of the request.
+   * @param updates  The updates the request carried, in the order they were made, if any.
    * @param issuedAt The time the request was issued.
    */
-  case Answered(update: Option[Update], issuedAt: Long)
+  case Answered(id: Int, updates: List[Update], issuedAt: Long)
 
   /** The response has no correlation ID, so it was pushed by the device or answers a broadcast. */
   case Unsolicited

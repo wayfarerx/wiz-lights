@@ -27,16 +27,18 @@ import zio.{IO, ZIO}
  * The configuration properties for the backend.
  *
  * @param incomingWindow    The number of incoming responses to keep in the network hub.
- * @param commandPort       The network port to send commands on.
+ * @param commandPort       The network port devices receive commands on.
  * @param listenerPort      The network port to also listen on.
  * @param discoveryInterval The frequency of broadcast discovery attempts.
  * @param refreshInterval   The frequency of local network topology refreshes.
  * @param registrationTtl   The duration after which a bulb registration is refreshed.
+ * @param pushTimeout       The time without a push from a registered bulb after which it is registered with again.
  * @param purgeTimeout      The timeout for devices that do not respond.
  * @param settingsMaxAge    The age after which device settings are read again.
  * @param coalesceWindow    The minimum time between updates sent to the same device.
  * @param burstPacing       The delay between consecutive requests when one request goes to many devices.
- * @param invocationTimeout The time after which an outgoing request is considered abandoned.
+ * @param invocationTimeout The time after which an outgoing request is considered abandoned, and an update that
+ *                          was never acknowledged is no longer delivered.
  * @param guardHeadroom     The extra time optimistic state stays guarded after the last attempt is due an answer.
  * @param responseTimeout   The time to wait for an answer after the only attempt when there are no retry backoffs.
  * @param inactivityFactor  The number of discovery intervals a silent device has before it is marked unreachable.
@@ -53,6 +55,7 @@ case class Configuration private(
   discoveryInterval: FiniteDuration,
   refreshInterval: FiniteDuration,
   registrationTtl: FiniteDuration,
+  pushTimeout: FiniteDuration,
   purgeTimeout: FiniteDuration,
   settingsMaxAge: FiniteDuration,
   coalesceWindow: FiniteDuration,
@@ -90,6 +93,9 @@ object Configuration:
 
   /** The default duration after which a bulb registration is refreshed. */
   val DefaultRegistrationTtl: FiniteDuration = 5.minutes
+
+  /** The default time without a push from a registered bulb after which it is registered with again. */
+  val DefaultPushTimeout: FiniteDuration = 1.minute
 
   /** The default timeout for devices that do not respond. */
   val DefaultPurgeTimeout: FiniteDuration = 3.minutes
@@ -137,15 +143,18 @@ object Configuration:
    * Creates a new backend configuration.
    *
    * @param incomingWindow    The number of incoming responses to keep in the network hub.
-   * @param commandPort       The network port to send commands on.
+   * @param commandPort       The network port devices receive commands on.
    * @param listenerPort      The network port to listen on.
    * @param discoveryInterval The frequency of broadcast discovery attempts.
    * @param refreshInterval   The frequency of local network topology refreshes.
+   * @param registrationTtl   The duration after which a bulb registration is refreshed.
+   * @param pushTimeout       The time without a push from a registered bulb after which it is registered with again.
    * @param purgeTimeout      The timeout for devices that do not respond.
    * @param settingsMaxAge    The age after which device settings are read again.
    * @param coalesceWindow    The minimum time between updates sent to the same device.
    * @param burstPacing       The delay between consecutive requests when one request goes to many devices.
-   * @param invocationTimeout The time after which an outgoing request is considered abandoned.
+   * @param invocationTimeout The time after which an outgoing request is considered abandoned, and an update that
+   *                          was never acknowledged is no longer delivered.
    * @param guardHeadroom     The extra time optimistic state stays guarded after the last attempt is due an answer.
    * @param responseTimeout   The time to wait for an answer after the only attempt when there are no retry backoffs.
    * @param inactivityFactor  The number of discovery intervals a silent device has before it is marked unreachable.
@@ -153,7 +162,6 @@ object Configuration:
    * @param topologyDebounce  The time to wait for the local network topology to settle before reacting to it.
    * @param renewalFraction   The fraction of the registration TTL after which a registration is renewed.
    * @param retryBackoffs     The durations to wait between retrying outgoing messages.
-   * @param registrationTtl   The duration after which a bulb registration is refreshed.
    * @param knownDevices      The known device addresses for discovering lights across subnets.
    * @return A new backend configuration.
    */
@@ -164,6 +172,7 @@ object Configuration:
     discoveryInterval: FiniteDuration = DefaultDiscoveryInterval,
     refreshInterval: FiniteDuration = DefaultRefreshInterval,
     registrationTtl: FiniteDuration = DefaultRegistrationTtl,
+    pushTimeout: FiniteDuration = DefaultPushTimeout,
     purgeTimeout: FiniteDuration = DefaultPurgeTimeout,
     settingsMaxAge: FiniteDuration = DefaultSettingsMaxAge,
     coalesceWindow: FiniteDuration = DefaultCoalesceWindow,
@@ -178,11 +187,13 @@ object Configuration:
     retryBackoffs: Iterable[FiniteDuration] = DefaultRetryBackoffs,
     knownDevices: Iterable[InetAddress] = DefaultKnownDevices
   ): IO[IllegalArgumentException, Configuration] =
-    validNetworkPort(commandPort) validate
+    validIncomingWindow(incomingWindow) validate
+      validNetworkPort(commandPort) validate
       validNetworkPort(listenerPort) validate
       validDiscoveryInterval(discoveryInterval) validate
       validRefreshInterval(refreshInterval) validate
-      validRegistrationTtl(registrationTtl)  validate
+      validRegistrationTtl(registrationTtl) validate
+      validPushTimeout(pushTimeout) validate
       validPurgeTimeout(purgeTimeout) validate
       validSettingsMaxAge(settingsMaxAge) validate
       validCoalesceWindow(coalesceWindow) validate
@@ -202,6 +213,7 @@ object Configuration:
         discoveryInterval,
         refreshInterval,
         registrationTtl,
+        pushTimeout,
         purgeTimeout,
         settingsMaxAge,
         coalesceWindow,
@@ -217,6 +229,15 @@ object Configuration:
         knownDevices.toSet
       )
     }
+
+  /**
+   * Validates that the incoming window is a positive number.
+   *
+   * @param incomingWindow The incoming window to validate.
+   */
+  private def validIncomingWindow(incomingWindow: Int): IO[IllegalArgumentException, Unit] =
+    ZIO.fail(IllegalArgumentException(s"Invalid incoming window: $incomingWindow."))
+      .unless(incomingWindow > 0).unit
 
   /**
    * Validates that the network port is a valid IP port.
@@ -253,6 +274,15 @@ object Configuration:
   private def validRegistrationTtl(registrationTtl: FiniteDuration): IO[IllegalArgumentException, Unit] =
     ZIO.fail(IllegalArgumentException(s"Invalid registration TTL: $registrationTtl."))
       .unless(registrationTtl > Duration.Zero).unit
+
+  /**
+   * Validates that the push timeout is a positive duration.
+   *
+   * @param pushTimeout The push timeout to validate.
+   */
+  private def validPushTimeout(pushTimeout: FiniteDuration): IO[IllegalArgumentException, Unit] =
+    ZIO.fail(IllegalArgumentException(s"Invalid push timeout: $pushTimeout."))
+      .unless(pushTimeout > Duration.Zero).unit
 
   /**
    * Validates that the purge timeout is a positive duration.

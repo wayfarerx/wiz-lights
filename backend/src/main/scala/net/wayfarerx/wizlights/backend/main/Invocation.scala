@@ -33,7 +33,7 @@ import Invocation.Phase
  * @param target   The MAC address of the device the request was sent to.
  * @param issuedAt The time the request was issued.
  * @param method   The method of the request.
- * @param update   The update the request carries, if any.
+ * @param updates  The updates the request carries, in the order they were made, if any.
  * @param phase    The reference to the lifecycle phase of this invocation.
  */
 private final class Invocation private(
@@ -41,12 +41,12 @@ private final class Invocation private(
   val target: MacAddress,
   val issuedAt: Long,
   val method: String,
-  val update: Option[Update],
+  val updates: List[Update],
   phase: Ref[Phase]
 ):
 
   /** Returns true if this invocation carries an update. */
-  def hasUpdate: Boolean = update.isDefined
+  def hasUpdate: Boolean = updates.nonEmpty
 
   /** Returns true if this invocation has not yet been completed or cancelled. */
   def isActive: UIO[Boolean] = phase.get.map(_ != Phase.Finished)
@@ -74,6 +74,17 @@ private final class Invocation private(
   def complete(macAddress: MacAddress): UIO[Boolean] =
     if macAddress == target then finish else ZIO.succeed(false)
 
+  /**
+   * Marks this invocation finished without interrupting its fiber, so its own fiber can give up on it.
+   *
+   * @return True if this call finished the invocation.
+   */
+  def settle: UIO[Boolean] =
+    phase.modify {
+      case Phase.Finished => false -> Phase.Finished
+      case _ => true -> Phase.Finished
+    }
+
   /** Marks this invocation finished and interrupts its fiber, returning true if it was still active. */
   private def finish: UIO[Boolean] =
     phase.getAndSet(Phase.Finished).flatMap {
@@ -96,14 +107,14 @@ private object Invocation:
    * @param target The MAC address of the device that is being invoked.
    * @param now    The current time.
    * @param method The method of the request.
-   * @param update The update the request carries, if any.
+   * @param updates The updates the request carries, in the order they were made, if any.
    * @return A new invocation.
    */
-  def make(target: MacAddress, now: Long, method: String, update: Option[Update]): UIO[Invocation] =
+  def make(target: MacAddress, now: Long, method: String, updates: List[Update]): UIO[Invocation] =
     for
       id <- nextId
       phase <- Ref.make[Phase](Phase.Pending)
-    yield Invocation(id, target, now, method, update, phase)
+    yield Invocation(id, target, now, method, updates, phase)
 
   /** Generates the next available invocation ID, which is always positive. */
   private def nextId: UIO[Int] =

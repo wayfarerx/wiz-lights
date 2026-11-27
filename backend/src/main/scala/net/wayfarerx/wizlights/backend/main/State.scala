@@ -41,6 +41,9 @@ import model.*
  * @param group        The group the light belongs to if known.
  * @param device       The device type ID of the light if known.
  * @param registration       The timestamp when the light was registered if ever.
+ * @param registeredIp       The IP address of the light when it was registered if ever.
+ * @param registeredLocalIp  The IP address of this controller that the light was registered with if ever.
+ * @param pushedAt           The timestamp when the light last pushed a change to this controller if ever.
  * @param lastSeen           The timestamp when the light was last seen if ever.
  * @param updatedAt          The timestamp when the light state was last updated if ever.
  * @param settingsUpdatedAt  The timestamp when the light settings were last updated if ever.
@@ -65,6 +68,7 @@ private case class State(
   registration: Option[Long] = None,
   registeredIp: Option[InetAddress] = None,
   registeredLocalIp: Option[String] = None,
+  pushedAt: Option[Long] = None,
   lastSeen: Option[Long] = None,
   updatedAt: Option[Long] = None,
   settingsUpdatedAt: Option[Long] = None,
@@ -105,16 +109,19 @@ private case class State(
   /**
    * Returns true if this controller should (re-)register with this device.
    *
-   * Registration is due if it never happened or has aged past the cutoff, or if either end of it changed address.
+   * Registration is due if it never happened or has aged past the cutoff, if the device has not pushed anything
+   * since the silence cutoff (so the device has evidently forgotten it), or if either end of it changed address.
    *
-   * @param cutoff  The time at or before which a registration is considered due for renewal.
-   * @param localIp The IP address of the local interface that currently reaches this device, if known.
+   * @param cutoff        The time at or before which a registration is considered due for renewal.
+   * @param silenceCutoff The time at or before which a registered device's last push means it stopped pushing.
+   * @param localIp       The IP address of the local interface that currently reaches this device, if known.
    */
-  def needsRegistration(cutoff: Long, localIp: Option[String]): Boolean =
+  def needsRegistration(cutoff: Long, silenceCutoff: Long, localIp: Option[String]): Boolean =
     val expired = registration.forall(_ <= cutoff)
+    val silent = registration.exists(registered => pushedAt.fold(registered)(Math.max(_, registered)) <= silenceCutoff)
     val deviceMoved = inetAddress.isDefined && registeredIp != inetAddress
     val controllerMoved = localIp.exists(ip => registeredLocalIp.exists(_ != ip))
-    expired || deviceMoved || controllerMoved
+    expired || silent || deviceMoved || controllerMoved
 
   /**
    * Merges a set of changes into this device.
@@ -124,6 +131,19 @@ private case class State(
    * @return The merged device state.
    */
   def merge(inetAddress: InetAddress, changes: Changes): State = changes match
+    case pilot: Changes.Pilot if pilot.pushed =>
+      val pushed = Some(pushedAt.fold(pilot.timestamp)(Math.max(_, pilot.timestamp)))
+      mergeChanges(inetAddress, pilot).copy(pushedAt = pushed)
+    case other => mergeChanges(inetAddress, other)
+
+  /**
+   * Merges a set of changes into this device, without regard to whether they were pushed.
+   *
+   * @param inetAddress The internet address the changes originated from.
+   * @param changes     The changes to merge into this device.
+   * @return The merged device state.
+   */
+  private def mergeChanges(inetAddress: InetAddress, changes: Changes): State = changes match
     case registered: Changes.Registered => mergeRegistered(inetAddress, registered)
     case settings: Changes.Settings =>
       if settingsUpdatedAt.fold(false)(_ > settings.timestamp) then

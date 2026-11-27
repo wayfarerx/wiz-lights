@@ -178,6 +178,8 @@ private object Changes:
    * @param scene       The scene of the light if known.
    * @param speed       The dynamic scene speed of the light if known.
    * @param color       The color of the light if known.
+   * @param source      The source of the change if known.
+   * @param pushed      True if the device pushed this change to a registered controller.
    */
   case class Pilot private(
     macAddress: MacAddress,
@@ -189,7 +191,8 @@ private object Changes:
     scene: Option[Scene] = None,
     speed: Option[Speed] = None,
     color: Option[Color] = None,
-    source: Option[Source] = None
+    source: Option[Source] = None,
+    pushed: Boolean = false
   ) extends Changes
 
   /**
@@ -243,7 +246,8 @@ private object Changes:
         payload.b,
         payload.c,
         payload.w,
-        payload.src.orElse(Some("sync"))
+        payload.src.orElse(Some("sync")),
+        pushed = true
       )
 
     /**
@@ -263,6 +267,7 @@ private object Changes:
      * @param c           The cool white component if present.
      * @param w           The warm white component if present.
      * @param src         The optional source of the change.
+     * @param pushed      True if the device pushed this change to a registered controller.
      * @return A pilot change if all specified components are valid.
      */
     def make(
@@ -279,7 +284,8 @@ private object Changes:
       b: Option[Int] = None,
       c: Option[Int] = None,
       w: Option[Int] = None,
-      src: Option[String] = None
+      src: Option[String] = None,
+      pushed: Boolean = false
     ): IO[IllegalArgumentException, Pilot] = for
       (macAddress, signal, brightness, temperature, scene, speed, color, source) <-
         MacAddress.make(macAddress) `validate`
@@ -290,7 +296,7 @@ private object Changes:
           parseClamped(speed.filter(_ > 0), Speed.Slowest, Speed.Fastest, Speed.make) `validate`
           parseColor(r, g, b, c, w) `validate`
           parseMetadata(src, Source.make)
-    yield Pilot(macAddress, timestamp, signal, state, brightness, temperature, scene, speed, color, source)
+    yield Pilot(macAddress, timestamp, signal, state, brightness, temperature, scene, speed, color, source, pushed)
 
   /** Parses an assignment ID, mapping None to None, <= 0 to Some(None), and positive IDs to Some(Some(T)). */
   private def parseAssignment[T](

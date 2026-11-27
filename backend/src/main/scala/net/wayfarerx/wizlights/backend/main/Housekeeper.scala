@@ -30,7 +30,7 @@ import protocol.*
  *
  *  - `announce` once, at start-up.
  *  - `discover` every discovery interval.
- *  - Registration refresh every half registration lifetime.
+ *  - Registration refresh every half registration lifetime or half push timeout, whichever is shorter.
  *  - `purge` every discovery interval × π.
  *  - Forced registration and `discover` whenever the local network topology changes.
  *
@@ -72,14 +72,23 @@ private final class Housekeeper(
   def run: URIO[Scope, Unit] = for
     _ <- network.events
       .debounce(topologyDebounce)
-      .mapZIO(_ => registrar.forceAll *> discover)
+      .mapZIO(_ => logged("topology change")(registrar.forceAll *> discover))
       .runDrain
       .forkScoped
     _ <- announce
-    _ <- discover.repeat(Schedule.fixed(discoveryInterval)).delay(discoveryInterval).forkScoped
-    _ <- registrar.refreshAll.repeat(Schedule.fixed(registrar.refreshInterval)).forkScoped
-    _ <- purge.repeat(Schedule.fixed(purgeInterval)).forkScoped
+    _ <- logged("discovery")(discover).repeat(Schedule.fixed(discoveryInterval)).delay(discoveryInterval).forkScoped
+    _ <- logged("registration")(registrar.refreshAll).repeat(Schedule.fixed(registrar.refreshInterval)).forkScoped
+    _ <- logged("purge")(purge).repeat(Schedule.fixed(purgeInterval)).forkScoped
   yield ()
+
+  /**
+   * Logs a defect in one run of background work, so it does not stop the runs that follow.
+   *
+   * @param kind   The kind of background work, for logging.
+   * @param effect The background work.
+   */
+  private def logged(kind: String)(effect: UIO[Unit]): UIO[Unit] =
+    effect.catchAllCause(ZIO.logErrorCause(s"Unable to complete $kind.", _))
 
   /** Asks every reachable device for its state and settings. */
   private def announce: UIO[Unit] = for
@@ -103,7 +112,7 @@ private final class Housekeeper(
       case state if state.inetAddress.isDefined && state.lastSeen.forall(_ <= now - discoveryInterval.toMillis) =>
         state.macAddress
     }
-    _ <- dispatcher.send(silent, GetPilotRequest())
+    _ <- dispatcher.ensure(silent, GetPilotRequest())
     _ <- ZIO.when(knownDevices.nonEmpty)(network.publish(Outgoing.Send(knownDevices, GetPilotRequest())))
     _ <- store.disconnectInactive(now - inactiveAfterMillis)
   yield ()
@@ -122,5 +131,5 @@ private final class Housekeeper(
     staleSettings = devices.values.collect {
       case state if state.inetAddress.isDefined && state.settingsStale(now, settingsMaxAge.toMillis) => state.macAddress
     }
-    _ <- dispatcher.send(staleSettings, GetSystemConfigRequest())
+    _ <- dispatcher.ensure(staleSettings, GetSystemConfigRequest())
   yield ()

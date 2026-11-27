@@ -249,5 +249,25 @@ object RequestSpec extends ZIOSpecDefault:
         SetPilotRequest.from(Update.Speed(Speed.Slowest)) == SetPilotRequest(speed = Some(Speed.Slowest)),
         SetPilotRequest.from(Update.Status(white)) == SetPilotRequest(state = Some(true), temp = Some(Temperature.Warmest), dimming = Some(Brightness.Brightest))
       )
+    },
+    test("combine SetPilotRequests with andThen") {
+      val color = SetPilotRequest.from(Update.Color(Color.Blue))
+      val brightness = SetPilotRequest.from(Update.Brightness(Brightness.Medium))
+      val temperature = SetPilotRequest.from(Update.Temperature(Temperature.Coolest))
+      val dynamic = SetPilotRequest.from(Update.Dynamic(Scene.Dynamic.Ocean, Speed.Medium))
+      val speed = SetPilotRequest.from(Update.Speed(Speed.Fastest))
+      val off = SetPilotRequest.from(Update.Enabled(false))
+      assertTrue(
+        color.andThen(brightness) == color.copy(dimming = Some(Brightness.Medium)),
+        color.andThen(brightness).andThen(temperature) == SetPilotRequest(state = Some(true), dimming = Some(Brightness.Medium), temp = Some(Temperature.Coolest)),
+        dynamic.andThen(speed) == dynamic.copy(speed = Some(Speed.Fastest)),
+        dynamic.andThen(color) == color,
+        color.andThen(off) == color.copy(state = Some(false)),
+        color.andThen(off).effective == off,
+        color.andThen(off).andThen(SetPilotRequest.from(Update.Enabled(true))) == color,
+        color.effective == color,
+        off.andThen(brightness) == brightness,
+        color.andThen(brightness.withId(Some(7))).id.contains(7)
+      )
     }
   )

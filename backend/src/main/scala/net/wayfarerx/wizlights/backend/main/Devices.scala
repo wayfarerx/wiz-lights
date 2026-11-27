@@ -20,23 +20,28 @@ package main
 
 import java.net.InetAddress
 
-import zio.{Hub, Ref, Scope, UIO, URIO, ZIO}
+import scala.collection.immutable.VectorMap
+
+import zio.{Chunk, Queue, Ref, Scope, UIO, URIO, ZIO}
 import zio.stream.{UStream, ZStream}
 
 import model.*
 
+import Devices.Mailbox
+
 /**
  * The known devices, together with the stream of light events their changes produce.
  *
- * Every change to a device's light is published from here, so callers never publish events themselves. No two
- * devices share an IP address: a device that reports an address takes it from any other device that had it.
+ * Every change to a device's light is published from here, so callers never publish events themselves. Events are
+ * published while the devices are locked, so subscribers see them in the order the changes were made. No two devices
+ * share an IP address: a device that reports an address takes it from any other device that had it.
  *
- * @param devices The reference to the states of known devices by MAC address.
- * @param events  The hub of light events.
+ * @param devices     The reference to the states of known devices by MAC address.
+ * @param subscribers The reference to the mailboxes of active subscribers.
  */
 private final class Devices private(
   devices: Ref.Synchronized[Map[MacAddress, State]],
-  events: Hub[(Light, Option[Source])]
+  subscribers: Ref[Set[Mailbox]]
 ):
 
   /** Returns the current states of known devices by MAC address. */
@@ -68,12 +73,30 @@ private final class Devices private(
       macAddresses.flatMap(macAddress => current.get(macAddress).flatMap(_.inetAddress).map(macAddress -> _)).toMap
     }
 
-  /** Returns a stream of every known light followed by every later light event. */
+  /**
+   * Returns true if the device with the specified MAC address has pushed a change since the specified time.
+   *
+   * @param macAddress The MAC address of the device.
+   * @param since      The time after which to look for a push.
+   */
+  def pushedSince(macAddress: MacAddress, since: Long): UIO[Boolean] =
+    devices.get.map(_.get(macAddress).flatMap(_.pushedAt).exists(_ > since))
+
+  /**
+   * Returns a stream of every known light followed by every later light event.
+   *
+   * A subscriber that falls behind does not lose track of any light: the events it has not taken yet are conflated to
+   * the latest one per light, so it always catches up to the current state, and holds at most one event per device.
+   */
   def subscribe: URIO[Scope, UStream[(Light, Option[Source])]] = for
-    updates <- ZStream.fromHubScoped(events)
-    current <- devices.get
-    initial = current.values.map(_.toLight).toList.sorted.map(_ -> Option.empty[Source])
-  yield ZStream.fromIterable(initial) ++ updates
+    mailbox <- Mailbox.make
+    _ <- ZIO.acquireRelease {
+      devices.modifyZIO { current =>
+        val initial = current.values.map(_.toLight).toList.sorted.map(_ -> Option.empty[Source])
+        (ZIO.foreachDiscard(initial)(mailbox.offer) *> subscribers.update(_ + mailbox)).as(() -> current)
+      }
+    }(_ => subscribers.update(_ - mailbox))
+  yield mailbox.stream
 
   /**
    * Merges changes into a device and publishes its light if that changed.
@@ -89,22 +112,23 @@ private final class Devices private(
     changes: Changes,
     source: Option[Source] = None,
     publish: Boolean = true
-  ): UIO[State] = for
-    (before, after) <- devices.modify { current =>
+  ): UIO[State] =
+    devices.modifyZIO { current =>
       val before = current.getOrElse(changes.macAddress, State(changes.macAddress))
       val after = before.merge(inetAddress, changes)
-      val others = after.inetAddress.fold(current) { newIp =>
+      val others = after.inetAddress.filter { newIp =>
+        current.exists((macAddress, state) => macAddress != changes.macAddress && state.inetAddress.contains(newIp))
+      }.fold(current) { newIp =>
         current.view.mapValues { state =>
           if state.macAddress != changes.macAddress && state.inetAddress.contains(newIp) then
             state.copy(inetAddress = None)
           else state
         }.toMap
       }
-      (before -> after, others.updated(changes.macAddress, after))
+      val light = after.toLight
+      ZIO.when(publish && light != before.toLight)(this.publish(light -> source))
+        .as(after -> others.updated(changes.macAddress, after))
     }
-    light = after.toLight
-    _ <- ZIO.when(publish && light != before.toLight)(events.publish(light -> source))
-  yield after
 
   /**
    * Records that a device was heard from.
@@ -132,7 +156,13 @@ private final class Devices private(
    */
   def reset(macAddress: MacAddress): UIO[Unit] =
     devices.update(_.updatedWith(macAddress)(_.map {
-      _.copy(registration = None, registeredIp = None, registeredLocalIp = None, authoritativeUntil = None)
+      _.copy(
+        registration = None,
+        registeredIp = None,
+        registeredLocalIp = None,
+        pushedAt = None,
+        authoritativeUntil = None
+      )
     }))
 
   /**
@@ -141,16 +171,16 @@ private final class Devices private(
    * @param macAddress The MAC address of the device.
    */
   def disconnect(macAddress: MacAddress): UIO[Unit] =
-    devices.modify { current =>
+    devices.modifyZIO { current =>
       current.get(macAddress) match
         case Some(state) if state.state.isDefined =>
           val disconnected = state.copy(state = None, authoritativeUntil = None)
-          (Some(disconnected), current.updated(macAddress, disconnected))
+          publish(disconnected.toLight -> None).as(() -> current.updated(macAddress, disconnected))
         case Some(state) =>
-          (None, current.updated(macAddress, state.copy(authoritativeUntil = None)))
+          ZIO.succeed(() -> current.updated(macAddress, state.copy(authoritativeUntil = None)))
         case None =>
-          (None, current)
-    }.flatMap(ZIO.foreachDiscard(_)(publish))
+          ZIO.succeed(() -> current)
+    }
 
   /**
    * Marks every device that has not been heard from since the cutoff unreachable.
@@ -158,7 +188,7 @@ private final class Devices private(
    * @param cutoff The time before which a silent device is considered unreachable.
    */
   def disconnectInactive(cutoff: Long): UIO[Unit] =
-    devices.modify { current =>
+    devices.modifyZIO { current =>
       val disconnected = List.newBuilder[State]
       val updated = current.view.mapValues { state =>
         if state.state.isDefined && state.lastSeen.fold(false)(_ < cutoff) then
@@ -167,8 +197,8 @@ private final class Devices private(
           inactive
         else state
       }.toMap
-      (disconnected.result(), updated)
-    }.flatMap(ZIO.foreachDiscard(_)(publish))
+      ZIO.foreachDiscard(disconnected.result())(state => publish(state.toLight -> None)).as(() -> updated)
+    }
 
   /**
    * Forgets every device that has not been heard from since the cutoff.
@@ -176,17 +206,20 @@ private final class Devices private(
    * @param cutoff The time before which a silent device is forgotten.
    * @return The MAC addresses of the forgotten devices.
    */
-  def purge(cutoff: Long): UIO[List[MacAddress]] = for
-    removed <- devices.modify { current =>
+  def purge(cutoff: Long): UIO[List[MacAddress]] =
+    devices.modifyZIO { current =>
       val (surviving, expired) = current.partition((_, state) => state.lastSeen.fold(false)(_ >= cutoff))
-      (expired.keys.toList, surviving)
+      val removed = expired.keys.toList
+      ZIO.foreachDiscard(removed)(macAddress => publish(Light(macAddress, None, None) -> None)).as(removed -> surviving)
     }
-    _ <- ZIO.foreachDiscard(removed)(macAddress => events.publish(Light(macAddress, None, None) -> None))
-  yield removed
 
-  /** Publishes the light of a device without a source. */
-  private def publish(state: State): UIO[Unit] =
-    events.publish(state.toLight -> None).unit
+  /**
+   * Publishes a light event to every subscriber. Only call this while the devices are locked.
+   *
+   * @param event The light event to publish.
+   */
+  private def publish(event: (Light, Option[Source])): UIO[Unit] =
+    subscribers.get.flatMap(ZIO.foreachDiscard(_)(_.offer(event)))
 
 /**
  * Factory for known devices.
@@ -196,5 +229,43 @@ private object Devices:
   /** Creates an empty set of known devices. */
   def make: UIO[Devices] = for
     devices <- Ref.Synchronized.make(Map.empty[MacAddress, State])
-    events <- Hub.unbounded[(Light, Option[Source])]
-  yield Devices(devices, events)
+    subscribers <- Ref.make(Set.empty[Mailbox])
+  yield Devices(devices, subscribers)
+
+  /**
+   * The light events a subscriber has not taken yet, conflated to the latest event per light.
+   *
+   * @param pending The reference to the pending events by MAC address, in the order their lights first changed.
+   * @param signal  The queue that signals that events are pending.
+   */
+  final class Mailbox private(
+    pending: Ref[VectorMap[MacAddress, (Light, Option[Source])]],
+    signal: Queue[Unit]
+  ):
+
+    /**
+     * Adds an event, replacing any pending event for the same light.
+     *
+     * @param event The light event to add.
+     */
+    def offer(event: (Light, Option[Source])): UIO[Unit] =
+      pending.update(_.updated(event._1.macAddress, event)) *> signal.offer(()).unit
+
+    /** The stream of pending events, which waits for more whenever none are pending. */
+    def stream: UStream[(Light, Option[Source])] =
+      ZStream.repeatZIOChunk {
+        (signal.take *> pending.getAndSet(VectorMap.empty))
+          .repeatUntil(_.nonEmpty)
+          .map(events => Chunk.fromIterable(events.values))
+      }
+
+  /**
+   * Factory for mailboxes.
+   */
+  object Mailbox:
+
+    /** Creates an empty mailbox. */
+    def make: UIO[Mailbox] = for
+      pending <- Ref.make(VectorMap.empty[MacAddress, (Light, Option[Source])])
+      signal <- Queue.sliding[Unit](1)
+    yield Mailbox(pending, signal)
