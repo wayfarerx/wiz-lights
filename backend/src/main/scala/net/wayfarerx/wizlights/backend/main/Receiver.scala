@@ -119,21 +119,24 @@ private final class Receiver(
    * @param inetAddress The IP address of the device.
    * @param payload     The first beat payload.
    */
-  private def onFirstBeat(inetAddress: InetAddress, payload: FirstBeatResponsePayload): UIO[Unit] = for
-    now <- clock.millis
-    changes <- interpret("first beat")(Changes.Settings.from(payload, now))
-    _ <- ZIO.foreachDiscard(changes) { changes =>
-      val target = changes.macAddress :: Nil
-      for
-        _ <- dispatcher.cancel(target.toSet)
-        _ <- store.reset(changes.macAddress)
-        state <- store.merge(inetAddress, changes, publish = false)
-        _ <- registrar.force(target)
-        _ <- dispatcher.send(target, GetPilotRequest())
-        _ <- ZIO.when(state.settingsStale(now, settingsMaxAge.toMillis))(dispatcher.send(target, GetSystemConfigRequest()))
-      yield ()
-    }
-  yield ()
+  private def onFirstBeat(inetAddress: InetAddress, payload: FirstBeatResponsePayload): UIO[Unit] =
+    for
+      now <- clock.millis
+      changes <- interpret("first beat")(Changes.Settings.from(payload, now))
+      _ <- ZIO.foreachDiscard(changes) { changes =>
+        val target = changes.macAddress :: Nil
+        for
+          _ <- dispatcher.cancel(target.toSet)
+          _ <- store.reset(changes.macAddress)
+          state <- store.merge(inetAddress, changes, publish = false)
+          _ <- registrar.force(target)
+          _ <- dispatcher.send(target, GetPilotRequest())
+          _ <- ZIO.when(state.settingsStale(now, settingsMaxAge.toMillis)) {
+            dispatcher.send(target, GetSystemConfigRequest())
+          }
+        yield ()
+      }
+    yield ()
 
   /**
    * Handles a device's settings, reading its state if that is still unknown.
@@ -146,24 +149,25 @@ private final class Receiver(
     inetAddress: InetAddress,
     id: Option[Int],
     payload: GetSystemConfigResponsePayload
-  ): UIO[Unit] = for
-    now <- clock.millis
-    macAddress <- resolve(inetAddress, id).map(_.orElse(MacAddress.from(payload.mac).toOption))
-    _ <- ZIO.foreachDiscard(macAddress) { macAddress =>
-      whenCurrent(id, macAddress, now) { observedAt =>
-        interpret("get system config")(Changes.Settings.from(payload, observedAt)).flatMap {
-          ZIO.foreachDiscard(_) { changes =>
-            val target = changes.macAddress :: Nil
-            for
-              state <- store.merge(inetAddress, changes)
-              _ <- ZIO.when(state.status.isEmpty)(dispatcher.send(target, GetPilotRequest()))
-              _ <- registrar.refresh(target)
-            yield ()
+  ): UIO[Unit] =
+    for
+      now <- clock.millis
+      macAddress <- resolve(inetAddress, id).map(_.orElse(MacAddress.from(payload.mac).toOption))
+      _ <- ZIO.foreachDiscard(macAddress) { macAddress =>
+        whenCurrent(id, macAddress, now) { observedAt =>
+          interpret("get system config")(Changes.Settings.from(payload, observedAt)).flatMap {
+            ZIO.foreachDiscard(_) { changes =>
+              val target = changes.macAddress :: Nil
+              for
+                state <- store.merge(inetAddress, changes)
+                _ <- ZIO.when(state.status.isEmpty)(dispatcher.send(target, GetPilotRequest()))
+                _ <- registrar.refresh(target)
+              yield ()
+            }
           }
         }
       }
-    }
-  yield ()
+    yield ()
 
   /**
    * Handles a device's state, reading its settings if they are stale.
@@ -172,24 +176,27 @@ private final class Receiver(
    * @param id          The correlation ID of the response.
    * @param payload     The getPilot payload.
    */
-  private def onGetPilot(inetAddress: InetAddress, id: Option[Int], payload: GetPilotResponsePayload): UIO[Unit] = for
-    now <- clock.millis
-    macAddress <- resolve(inetAddress, id).map(_.orElse(MacAddress.from(payload.mac).toOption))
-    _ <- ZIO.foreachDiscard(macAddress) { macAddress =>
-      whenCurrent(id, macAddress, now) { observedAt =>
-        interpret("get pilot")(Changes.Pilot.from(payload, observedAt)).flatMap {
-          ZIO.foreachDiscard(_) { changes =>
-            val target = changes.macAddress :: Nil
-            for
-              state <- store.merge(inetAddress, changes)
-              _ <- ZIO.when(state.settingsStale(now, settingsMaxAge.toMillis))(dispatcher.send(target, GetSystemConfigRequest()))
-              _ <- registrar.refresh(target)
-            yield ()
+  private def onGetPilot(inetAddress: InetAddress, id: Option[Int], payload: GetPilotResponsePayload): UIO[Unit] =
+    for
+      now <- clock.millis
+      macAddress <- resolve(inetAddress, id).map(_.orElse(MacAddress.from(payload.mac).toOption))
+      _ <- ZIO.foreachDiscard(macAddress) { macAddress =>
+        whenCurrent(id, macAddress, now) { observedAt =>
+          interpret("get pilot")(Changes.Pilot.from(payload, observedAt)).flatMap {
+            ZIO.foreachDiscard(_) { changes =>
+              val target = changes.macAddress :: Nil
+              for
+                state <- store.merge(inetAddress, changes)
+                _ <- ZIO.when(state.settingsStale(now, settingsMaxAge.toMillis)) {
+                  dispatcher.send(target, GetSystemConfigRequest())
+                }
+                _ <- registrar.refresh(target)
+              yield ()
+            }
           }
         }
       }
-    }
-  yield ()
+    yield ()
 
   /**
    * Handles a state change pushed by a registered device. A change made somewhere other than this controller
@@ -198,19 +205,22 @@ private final class Receiver(
    * @param inetAddress The IP address of the device.
    * @param payload     The syncPilot payload.
    */
-  private def onSyncPilot(inetAddress: InetAddress, payload: SyncPilotResponsePayload): UIO[Unit] = for
-    now <- clock.millis
-    changes <- interpret("sync pilot")(Changes.Pilot.from(payload, now))
-    _ <- ZIO.foreachDiscard(changes) { changes =>
-      val target = changes.macAddress :: Nil
-      for
-        _ <- ZIO.when(changes.source.exists(_ != Source.Udp))(dispatcher.cancel(target.toSet, _.hasUpdate))
-        state <- store.merge(inetAddress, changes, changes.source)
-        _ <- ZIO.when(state.settingsStale(now, settingsMaxAge.toMillis))(dispatcher.send(target, GetSystemConfigRequest()))
-        _ <- registrar.refresh(target)
-      yield ()
-    }
-  yield ()
+  private def onSyncPilot(inetAddress: InetAddress, payload: SyncPilotResponsePayload): UIO[Unit] =
+    for
+      now <- clock.millis
+      changes <- interpret("sync pilot")(Changes.Pilot.from(payload, now))
+      _ <- ZIO.foreachDiscard(changes) { changes =>
+        val target = changes.macAddress :: Nil
+        for
+          _ <- ZIO.when(changes.source.exists(_ != Source.Udp))(dispatcher.cancel(target.toSet, _.hasUpdate))
+          state <- store.merge(inetAddress, changes, changes.source)
+          _ <- ZIO.when(state.settingsStale(now, settingsMaxAge.toMillis)) {
+            dispatcher.send(target, GetSystemConfigRequest())
+          }
+          _ <- registrar.refresh(target)
+        yield ()
+      }
+    yield ()
 
   /**
    * Handles a device's answer to a registration request.
@@ -223,17 +233,18 @@ private final class Receiver(
     inetAddress: InetAddress,
     id: Option[Int],
     payload: RegistrationResponsePayload
-  ): UIO[Unit] = for
-    macAddress <- resolve(inetAddress, id)
-    now <- clock.millis
-    localIp <- network.localhost(inetAddress).map(_.map(_._2))
-    _ <- ZIO.foreachDiscard(macAddress) { macAddress =>
-      whenCurrent(id, macAddress, now) { observedAt =>
-        if payload.success then store.merge(inetAddress, Changes.Registered(macAddress, observedAt, localIp)).unit
-        else store.touch(macAddress, now) *> ZIO.logWarning(s"A registration request failed for $macAddress.")
+  ): UIO[Unit] =
+    for
+      macAddress <- resolve(inetAddress, id)
+      now <- clock.millis
+      localIp <- network.localhost(inetAddress).map(_.map(_._2))
+      _ <- ZIO.foreachDiscard(macAddress) { macAddress =>
+        whenCurrent(id, macAddress, now) { observedAt =>
+          if payload.success then store.merge(inetAddress, Changes.Registered(macAddress, observedAt, localIp)).unit
+          else store.touch(macAddress, now) *> ZIO.logWarning(s"A registration request failed for $macAddress.")
+        }
       }
-    }
-  yield ()
+    yield ()
 
   /**
    * Handles a device's answer to an update. Either way, the device's actual state is read to replace the
@@ -243,25 +254,26 @@ private final class Receiver(
    * @param id          The correlation ID of the response.
    * @param payload     The setPilot payload.
    */
-  private def onSetPilot(inetAddress: InetAddress, id: Option[Int], payload: SetPilotResponsePayload): UIO[Unit] = for
-    macAddress <- resolve(inetAddress, id)
-    now <- clock.millis
-    _ <- ZIO.foreachDiscard[Any, Nothing, MacAddress](macAddress) { macAddress =>
-      dispatcher.complete(id, macAddress).flatMap {
-        case Completion.Answered(Some(update), _) if payload.success =>
-          store.snapshot.map(_.get(macAddress)).flatMap {
-            case Some(_) => store.touch(macAddress, now) *> dispatcher.reconcile(macAddress)
-            case None => dispatcher.assume(macAddress, inetAddress, update, now)
-          }
-        case Completion.Answered(Some(update), _) =>
-          store.touch(macAddress, now) *>
-            ZIO.logWarning(s"A setPilot request failed: $update.") *>
-            dispatcher.reconcile(macAddress)
-        case _ =>
-          store.touch(macAddress, now)
+  private def onSetPilot(inetAddress: InetAddress, id: Option[Int], payload: SetPilotResponsePayload): UIO[Unit] =
+    for
+      macAddress <- resolve(inetAddress, id)
+      now <- clock.millis
+      _ <- ZIO.foreachDiscard[Any, Nothing, MacAddress](macAddress) { macAddress =>
+        dispatcher.complete(id, macAddress).flatMap {
+          case Completion.Answered(Some(update), _) if payload.success =>
+            store.snapshot.map(_.get(macAddress)).flatMap {
+              case Some(_) => store.touch(macAddress, now) *> dispatcher.reconcile(macAddress)
+              case None => dispatcher.assume(macAddress, inetAddress, update, now)
+            }
+          case Completion.Answered(Some(update), _) =>
+            store.touch(macAddress, now) *>
+              ZIO.logWarning(s"A setPilot request failed: $update.") *>
+              dispatcher.reconcile(macAddress)
+          case _ =>
+            store.touch(macAddress, now)
+        }
       }
-    }
-  yield ()
+    yield ()
 
   /**
    * Handles an error response. A failed update is reconciled with the device's actual state.
@@ -271,7 +283,12 @@ private final class Receiver(
    * @param id          The correlation ID of the response.
    * @param error       The error payload.
    */
-  private def onError(method: String, inetAddress: InetAddress, id: Option[Int], error: ErrorResponsePayload): UIO[Unit] =
+  private def onError(
+    method: String,
+    inetAddress: InetAddress,
+    id: Option[Int],
+    error: ErrorResponsePayload
+  ): UIO[Unit] =
     for
       now <- clock.millis
       macAddress <- resolve(inetAddress, id)
