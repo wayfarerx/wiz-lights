@@ -24,7 +24,6 @@ import zio.{Chunk, Duration, Scope, UIO, URIO, ZIO}
 import zio.test.*
 
 import model.*
-import network.*
 import protocol.*
 
 import Dispatcher.Delivery
@@ -352,7 +351,7 @@ object DispatcherSpec extends ZIOSpecDefault:
           _ <- advance(50L)
           off <- f.lastSetPilot(ipA)
           _ <- f.dispatcher.complete(Some(off), a) *> f.dispatcher.confirm(a, off, 50L)
-          _ <- pilot(a, 60L, state = true).flatMap(f.store.merge(ipA, _))
+          _ <- pilot(a, 60L).flatMap(f.store.merge(ipA, _))
           _ <- f.dispatcher.redeliver(a)
           _ <- f.dispatcher.sendUpdate(List(a), Update.Enabled(true))
           _ <- advance(50L)

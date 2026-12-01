@@ -154,7 +154,7 @@ object LightingLiveSpec extends ZIOSpecDefault:
         network <- RecordingNetwork.make
         configuration <- Configuration.make().orDie
         clock <- ZIO.clock
-        lights <- ZIO.serviceWithZIO[Lighting](_.lights).provideSome[Scope](
+        lights <- ZIO.serviceWithZIO[Lighting](_.lights).provide(
           ZLayer.succeed(configuration),
           ZLayer.succeed[Clock](clock),
           ZLayer.succeed[Network](network),

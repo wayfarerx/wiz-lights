@@ -89,7 +89,7 @@ object DevicesSpec extends ZIOSpecDefault:
         initial <- stream.take(2).runCollect
         _ <- pilot(first, 2L, state = false).flatMap(devices.merge(firstIp, _, Some(Source.App)))
         _ <- pilot(first, 3L, state = false).flatMap(devices.merge(firstIp, _))
-        _ <- pilot(first, 4L, state = true).flatMap(devices.merge(firstIp, _, publish = false))
+        _ <- pilot(first, 4L).flatMap(devices.merge(firstIp, _, publish = false))
         changed <- stream.take(1).runCollect
       yield assertTrue(
         initial.map(_._1.macAddress) == Chunk(first, second),

@@ -64,11 +64,11 @@ object ChangesSpec extends ZIOSpecDefault:
         yield assertTrue(
           settings.macAddress == target,
           settings.timestamp == 5L,
-          settings.home == Some(Home.from(1).toOption),
-          settings.room == Some(Room.from(2).toOption),
+          settings.home.contains(Home.from(1).toOption),
+          settings.room.contains(Room.from(2).toOption),
           settings.module == Module.from("ESP01").toOption,
           settings.firmware == Firmware.from("1.2.3").toOption,
-          settings.group == Some(Group.from(3).toOption),
+          settings.group.contains(Group.from(3).toOption),
           settings.device == Device.from(4).toOption
         )
       },
@@ -76,8 +76,8 @@ object ChangesSpec extends ZIOSpecDefault:
         val payload = GetSystemConfigResponsePayload("aabbccddeeff", homeId = Some(0), roomId = Some(-1))
         for settings <- Changes.Settings.from(payload, 6L)
         yield assertTrue(
-          settings.home == Some(None),
-          settings.room == Some(None),
+          settings.home.contains(None),
+          settings.room.contains(None),
           settings.group.isEmpty,
           settings.module.isEmpty,
           settings.firmware.isEmpty,

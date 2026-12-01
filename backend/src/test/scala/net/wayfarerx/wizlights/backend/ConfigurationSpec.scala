@@ -29,6 +29,10 @@ import zio.test.Assertion.*
  */
 object ConfigurationSpec extends ZIOSpecDefault:
 
+  private val negativeSecond = 0.seconds - 1.second
+  private val negativeMillisecond = 0.milliseconds - 1.milliseconds
+  private val negativeFiveMilliseconds = 0.milliseconds - 5.milliseconds
+
   override def spec: Spec[TestEnvironment & Scope, Any] = suite("ConfigurationSpec")(
     test("create default configuration with make") {
       for
@@ -151,42 +155,42 @@ object ConfigurationSpec extends ZIOSpecDefault:
     test("reject invalid discovery intervals") {
       for
         zero <- Configuration.make(discoveryInterval = Duration.Zero).exit
-        negative <- Configuration.make(discoveryInterval = -1.second).exit
+        negative <- Configuration.make(discoveryInterval = negativeSecond).exit
       yield assert(zero)(fails(isSubtype[IllegalArgumentException](anything))) &&
         assert(negative)(fails(isSubtype[IllegalArgumentException](anything)))
     },
     test("reject invalid refresh intervals") {
       for
         zero <- Configuration.make(refreshInterval = Duration.Zero).exit
-        negative <- Configuration.make(refreshInterval = -1.second).exit
+        negative <- Configuration.make(refreshInterval = negativeSecond).exit
       yield assert(zero)(fails(isSubtype[IllegalArgumentException](anything))) &&
         assert(negative)(fails(isSubtype[IllegalArgumentException](anything)))
     },
     test("reject invalid registration TTLs") {
       for
         zero <- Configuration.make(registrationTtl = Duration.Zero).exit
-        negative <- Configuration.make(registrationTtl = -1.second).exit
+        negative <- Configuration.make(registrationTtl = negativeSecond).exit
       yield assert(zero)(fails(isSubtype[IllegalArgumentException](anything))) &&
         assert(negative)(fails(isSubtype[IllegalArgumentException](anything)))
     },
     test("reject invalid push timeouts") {
       for
         zero <- Configuration.make(pushTimeout = Duration.Zero).exit
-        negative <- Configuration.make(pushTimeout = -1.second).exit
+        negative <- Configuration.make(pushTimeout = negativeSecond).exit
       yield assert(zero)(fails(isSubtype[IllegalArgumentException](anything))) &&
         assert(negative)(fails(isSubtype[IllegalArgumentException](anything)))
     },
     test("reject invalid purge timeouts") {
       for
         zero <- Configuration.make(purgeTimeout = Duration.Zero).exit
-        negative <- Configuration.make(purgeTimeout = -1.second).exit
+        negative <- Configuration.make(purgeTimeout = negativeSecond).exit
       yield assert(zero)(fails(isSubtype[IllegalArgumentException](anything))) &&
         assert(negative)(fails(isSubtype[IllegalArgumentException](anything)))
     },
     test("reject invalid settings max ages") {
       for
         zero <- Configuration.make(settingsMaxAge = Duration.Zero).exit
-        negative <- Configuration.make(settingsMaxAge = -1.second).exit
+        negative <- Configuration.make(settingsMaxAge = negativeSecond).exit
       yield assert(zero)(fails(isSubtype[IllegalArgumentException](anything))) &&
         assert(negative)(fails(isSubtype[IllegalArgumentException](anything)))
     },
@@ -205,30 +209,30 @@ object ConfigurationSpec extends ZIOSpecDefault:
     },
     test("reject invalid coalesce windows") {
       for
-        negative <- Configuration.make(coalesceWindow = -1.millisecond).exit
+        negative <- Configuration.make(coalesceWindow = negativeMillisecond).exit
       yield assert(negative)(fails(isSubtype[IllegalArgumentException](anything)))
     },
     test("reject invalid burst pacings") {
       for
-        negative <- Configuration.make(burstPacing = -1.millisecond).exit
+        negative <- Configuration.make(burstPacing = negativeMillisecond).exit
       yield assert(negative)(fails(isSubtype[IllegalArgumentException](anything)))
     },
     test("reject invalid invocation timeouts") {
       for
         zero <- Configuration.make(invocationTimeout = Duration.Zero).exit
-        negative <- Configuration.make(invocationTimeout = -1.second).exit
+        negative <- Configuration.make(invocationTimeout = negativeSecond).exit
       yield assert(zero)(fails(isSubtype[IllegalArgumentException](anything))) &&
         assert(negative)(fails(isSubtype[IllegalArgumentException](anything)))
     },
     test("reject invalid guard headrooms") {
       for
-        negative <- Configuration.make(guardHeadroom = -1.millisecond).exit
+        negative <- Configuration.make(guardHeadroom = negativeMillisecond).exit
       yield assert(negative)(fails(isSubtype[IllegalArgumentException](anything)))
     },
     test("reject invalid response timeouts") {
       for
         zero <- Configuration.make(responseTimeout = Duration.Zero).exit
-        negative <- Configuration.make(responseTimeout = -1.second).exit
+        negative <- Configuration.make(responseTimeout = negativeSecond).exit
       yield assert(zero)(fails(isSubtype[IllegalArgumentException](anything))) &&
         assert(negative)(fails(isSubtype[IllegalArgumentException](anything)))
     },
@@ -253,7 +257,7 @@ object ConfigurationSpec extends ZIOSpecDefault:
     },
     test("reject invalid topology debounces") {
       for
-        negative <- Configuration.make(topologyDebounce = -1.millisecond).exit
+        negative <- Configuration.make(topologyDebounce = negativeMillisecond).exit
       yield assert(negative)(fails(isSubtype[IllegalArgumentException](anything)))
     },
     test("reject invalid renewal fractions") {
@@ -271,7 +275,7 @@ object ConfigurationSpec extends ZIOSpecDefault:
     test("reject invalid retry backoffs") {
       for
         zero <- Configuration.make(retryBackoffs = List(100.milliseconds, Duration.Zero)).exit
-        negative <- Configuration.make(retryBackoffs = List(-5.milliseconds)).exit
+        negative <- Configuration.make(retryBackoffs = List(negativeFiveMilliseconds)).exit
       yield assert(zero)(fails(isSubtype[IllegalArgumentException](anything))) &&
         assert(negative)(fails(isSubtype[IllegalArgumentException](anything)))
     }
