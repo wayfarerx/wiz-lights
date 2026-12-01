@@ -10,7 +10,7 @@ lazy val CirceCore = "io.circe" %% "circe-core" % circeVersion
 lazy val CirceGeneric = "io.circe" %% "circe-generic" % circeVersion
 lazy val CirceParser = "io.circe" %% "circe-parser" % circeVersion
 
-lazy val nettyVersion = "5.0.0.Alpha2"
+lazy val nettyVersion = "4.2.21.Final"
 lazy val NettyAll = "io.netty" % "netty-all" % nettyVersion
 
 lazy val mockitoVersion = "5.25.0"
@@ -75,32 +75,8 @@ lazy val backend = (project in file("backend"))
       MockitoCore
     ),
     testFrameworks += new TestFramework("zio.test.sbt.ZTestFramework")
-  )
-  .dependsOn(apiJVM)
+  ).dependsOn(apiJVM)
 
-/**
- * The project that defines the server.
- */
-lazy val server = (project in file("server"))
-  .settings(
-    name := "wiz-lights-server",
-    libraryDependencies ++= Seq(
-      CatsCore,
-      CirceCore,
-      CirceGeneric,
-      CirceParser,
-      Zio,
-      ZioStreams,
-      ZioConcurrent,
-      ZioPrelude,
-      ZioHttp,
-      ZioTest,
-      ZioTestSbt,
-      ZioTestMagnolia
-    ),
-    testFrameworks += new TestFramework("zio.test.sbt.ZTestFramework")
-  )
-  .dependsOn(backend)
 
 /**
  * The project that aggregates all the other projects.
@@ -109,6 +85,6 @@ lazy val root = (project in file("."))
   .settings(
     name := "wiz-lights",
     publish / skip := true
-  ).aggregate(apiJVM, apiJS, backend, server)
+  ).aggregate(apiJVM, apiJS, backend)
 
 
