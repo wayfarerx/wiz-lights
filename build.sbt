@@ -86,6 +86,7 @@ lazy val backend = (project in file("backend"))
 lazy val app = (project in file("app"))
   .settings(
     name := "wiz-lights-app",
+    fork := true,
     libraryDependencies ++= Seq(
       ScalaFx,
       Zio,

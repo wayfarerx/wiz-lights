@@ -18,33 +18,66 @@ package net.wayfarerx.wizlights
 package app
 package main
 
-import scalafx.application.JFXApp3
-import scalafx.beans.property.IntegerProperty
-import scalafx.geometry.Pos
+import scala.util.control.NonFatal
+
+import scalafx.application.Platform
+import scalafx.collections.ObservableBuffer
 import scalafx.scene.Scene
-import scalafx.scene.control.{Button, Label}
-import scalafx.scene.layout.VBox
+import scalafx.scene.control.ListView
+import scalafx.scene.layout.{BorderPane, Pane}
+import scalafx.stage.Stage
+
+import zio.{RIO, Scope, Task, ZIO, ZIOAppDefault}
+
+import model.Light
 
 /**
  * The entry point for the desktop application.
  */
-object Main extends JFXApp3:
+object Main extends ZIOAppDefault:
 
-  override def start(): Unit =
-    val clickCount = IntegerProperty(0)
+  /* Start the JavaFX platform, then run until the user interface closes. */
+  override def run: Task[Unit] =
+    ZIO.scoped(platform *> userInterface)
 
-    val messageLabel = new Label:
-      text <== clickCount.asString("Clicked %d times")
+  /**
+   * Starts the JavaFX platform and exits it when the scope closes.
+   *
+   * The exit is queued on the JavaFX thread rather than awaited, because `Platform.exit` blocks on that thread, which
+   * stops servicing requests during JVM shutdown on macOS.
+   */
+  private def platform: RIO[Scope, Unit] =
+    ZIO.acquireRelease(startup)(_ => ZIO.succeed(Platform.runLater(Platform.exit())))
 
-    val button = new Button("Click Me"):
-      onAction = _ => clickCount.value += 1
+  /** Starts the JavaFX platform, completing once it is ready to run user interface code. */
+  private def startup: Task[Unit] =
+    ZIO.succeed(Platform.implicitExit = false) *> ZIO.async: callback =>
+      try Platform.startup(() => callback(ZIO.unit))
+      catch case NonFatal(thrown) => callback(ZIO.fail(thrown))
 
-    stage = new JFXApp3.PrimaryStage:
-      title = "Hello Stage"
-      width = 300
-      height = 150
+  /** Shows the main window on the JavaFX thread, completing when it is closed. */
+  private def userInterface: Task[Unit] =
+    ZIO.async: callback =>
+      Platform.runLater:
+        try
+          val stage = mainWindow
+          stage.onHidden = _ => callback(ZIO.unit)
+          stage.show()
+        catch case NonFatal(thrown) => callback(ZIO.fail(thrown))
+
+  /** Builds the main window, which shows the lights on the left and an empty panel on the right. */
+  private def mainWindow: Stage =
+    val lights = ObservableBuffer.empty[Light]
+
+    val lightList = new ListView[Light](lights):
+      prefWidth = 250
+      cellFactory = (cell, light) => cell.text = light.macAddress
+
+    new Stage:
+      title = "WiZ Lights"
+      width = 1024
+      height = 768
       scene = new Scene:
-        root = new VBox:
-          alignment = Pos.Center
-          spacing = 20
-          children = Seq(messageLabel, button)
+        root = new BorderPane:
+          left = lightList
+          center = new Pane
