@@ -30,6 +30,9 @@ lazy val ZioPrelude = "dev.zio" %% "zio-prelude" % zioPreludeVersion
 lazy val zioHttpVersion = "3.12.0"
 lazy val ZioHttp = "dev.zio" %% "zio-http" % zioHttpVersion
 
+lazy val scalaFxVersion = "27.0.0-R39"
+lazy val ScalaFx = "org.scalafx" %% "scalafx" % scalaFxVersion
+
 /**
  * The project that defines the API.
  */
@@ -77,6 +80,22 @@ lazy val backend = (project in file("backend"))
     testFrameworks += new TestFramework("zio.test.sbt.ZTestFramework")
   ).dependsOn(apiJVM)
 
+/**
+ * The project that defines the desktop application.
+ */
+lazy val app = (project in file("app"))
+  .settings(
+    name := "wiz-lights-app",
+    libraryDependencies ++= Seq(
+      ScalaFx,
+      Zio,
+      ZioStreams,
+      ZioTest,
+      ZioTestSbt,
+      ZioTestMagnolia
+    ),
+    testFrameworks += new TestFramework("zio.test.sbt.ZTestFramework")
+  ).dependsOn(apiJVM)
 
 /**
  * The project that aggregates all the other projects.
@@ -85,6 +104,6 @@ lazy val root = (project in file("."))
   .settings(
     name := "wiz-lights",
     publish / skip := true
-  ).aggregate(apiJVM, apiJS, backend)
+  ).aggregate(apiJVM, apiJS, backend, app)
 
 

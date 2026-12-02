@@ -12,7 +12,7 @@ sbt, ZIO 2 (effects, layers, streams), circe (JSON), and Netty (UDP sockets).
 ```bash
 sbt compile                     # compile all modules
 sbt test                        # run all tests (zio-test)
-sbt backend/test                # test one module (apiJVM, apiJS, backend, server)
+sbt backend/test                # test one module (apiJVM, apiJS, backend)
 sbt "backend/testOnly *RequestSpec"                       # run a single spec
 sbt "apiJVM/testOnly *BrightnessSpec -- -t \"from\""      # run tests whose name matches
 sbt coverage test coverageReport                          # scoverage report
@@ -29,7 +29,9 @@ platform-neutral (no `java.net`, Netty, etc.). Contains:
   - `model`: domain values (`Light`, `MacAddress`, `Brightness`, `Color`, `Scene`, `Update`, …).
   - `service.Lighting`: the public service trait. It has many `update`/`updateAll` overloads, disambiguated with `@targetName`, and they all reduce to `updateAll(macs, Update)`.
 - **backend** (`net.wayfarerx.wizlights.backend`): JVM implementation of `Lighting`. Depends on `apiJVM`.
-- **server** (`net.wayfarerx.wizlights.server`): planned zio-http front end. Depends on `backend`. It currently has no sources.
+- **app**: work in progress. Ignore how this file describes this module unless asked, until the user says it is fleshed
+ out enough to document.
+- **server** (`net.wayfarerx.wizlights.server`): planned zio-http front end that will depend on `backend`. It is not yet defined in `build.sbt`.
 
 ## Code conventions
 
