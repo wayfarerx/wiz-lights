@@ -1,0 +1,188 @@
+/*
+ * Styles for the light view.
+ */
+
+.light-view {
+    -wl-background: #f3f4f7;
+    -wl-surface: #ffffff;
+    -wl-border: #e2e5eb;
+    -wl-text: #1d2129;
+    -wl-muted: #6b7280;
+    -wl-faint: #9aa1ad;
+    -wl-accent: #4f6bed;
+    -fx-background-color: -wl-background;
+    -fx-background: -wl-background;
+    -fx-font-family: "System";
+}
+
+.light-view > .viewport {
+    -fx-background-color: -wl-background;
+}
+
+.light-view .card {
+    -fx-background-color: -wl-surface;
+    -fx-background-radius: 12;
+    -fx-border-color: -wl-border;
+    -fx-border-radius: 12;
+    -fx-padding: 20;
+    -fx-effect: dropshadow(gaussian, rgba(16, 24, 40, 0.06), 12, 0, 0, 2);
+}
+
+.light-view .title {
+    -fx-font-size: 22px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -wl-text;
+}
+
+.light-view .subtitle {
+    -fx-font-size: 14px;
+    -fx-text-fill: -wl-muted;
+}
+
+.light-view .card-title {
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -wl-faint;
+}
+
+.light-view .field-label {
+    -fx-font-size: 13px;
+    -fx-text-fill: -wl-muted;
+}
+
+.light-view .field-value {
+    -fx-font-size: 13px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -wl-text;
+}
+
+.light-view .field-detail {
+    -fx-font-size: 12px;
+    -fx-text-fill: -wl-faint;
+}
+
+.light-view .field-missing {
+    -fx-font-size: 13px;
+    -fx-text-fill: -wl-faint;
+    -fx-font-style: italic;
+}
+
+.light-view .note {
+    -fx-font-size: 13px;
+    -fx-text-fill: -wl-muted;
+}
+
+.light-view .badge {
+    -fx-font-size: 12px;
+    -fx-font-weight: bold;
+    -fx-padding: 4 12 4 12;
+    -fx-background-radius: 999;
+}
+
+.light-view .badge-on {
+    -fx-background-color: #dcf5e7;
+    -fx-text-fill: #18794e;
+}
+
+.light-view .badge-off {
+    -fx-background-color: #e9ebef;
+    -fx-text-fill: #4b5563;
+}
+
+.light-view .badge-unreachable {
+    -fx-background-color: #fde8e8;
+    -fx-text-fill: #b42318;
+}
+
+.light-view .swatch {
+    -fx-stroke: rgba(0, 0, 0, 0.08);
+    -fx-stroke-width: 1;
+}
+
+.light-view .swatch-unknown {
+    -fx-stroke: -wl-faint;
+    -fx-stroke-width: 2;
+    -fx-stroke-dash-array: 6 5;
+}
+
+.light-view .chip {
+    -fx-background-radius: 4;
+    -fx-border-color: rgba(0, 0, 0, 0.12);
+    -fx-border-radius: 4;
+}
+
+.light-view .pill {
+    -fx-font-size: 11px;
+    -fx-padding: 2 8 2 8;
+    -fx-background-radius: 999;
+}
+
+.light-view .pill-static {
+    -fx-background-color: #eef1fd;
+    -fx-text-fill: -wl-accent;
+}
+
+.light-view .pill-dynamic {
+    -fx-background-color: #fdeef6;
+    -fx-text-fill: #c0267a;
+}
+
+.light-view .meter {
+    -fx-pref-height: 8;
+}
+
+.light-view .meter > .track {
+    -fx-background-color: #eceef2;
+    -fx-background-insets: 0;
+    -fx-background-radius: 999;
+}
+
+.light-view .meter > .bar {
+    -fx-background-insets: 0;
+    -fx-background-radius: 999;
+    -fx-padding: 4;
+}
+
+.light-view .meter-default > .bar {
+    -fx-background-color: -wl-accent;
+}
+
+.light-view .meter-temperature > .bar {
+    -fx-background-color: linear-gradient(to right, #ff9329, #fff4e5, #c9e2ff);
+}
+
+.light-view .signal-bar {
+    -fx-background-radius: 1;
+}
+
+.light-view .signal-good {
+    -fx-background-color: #18794e;
+}
+
+.light-view .signal-fair {
+    -fx-background-color: #d98b06;
+}
+
+.light-view .signal-poor {
+    -fx-background-color: #b42318;
+}
+
+.light-view .signal-off {
+    -fx-background-color: #dfe2e8;
+}
+
+.light-view .placeholder {
+    -fx-padding: 48;
+    -fx-spacing: 8;
+}
+
+.light-view .placeholder-title {
+    -fx-font-size: 18px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -wl-muted;
+}
+
+.light-view .placeholder-text {
+    -fx-font-size: 13px;
+    -fx-text-fill: -wl-faint;
+}

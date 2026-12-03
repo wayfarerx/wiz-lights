@@ -96,7 +96,7 @@ lazy val app = (project in file("app"))
       ZioTestMagnolia
     ),
     testFrameworks += new TestFramework("zio.test.sbt.ZTestFramework")
-  ).dependsOn(apiJVM)
+  ).dependsOn(backend)
 
 /**
  * The project that aggregates all the other projects.
