@@ -18,7 +18,6 @@ package net.wayfarerx.wizlights
 package app
 package ui
 
-import scalafx.Includes.*
 import scalafx.beans.property.ObjectProperty
 import scalafx.geometry.{Insets, Pos}
 import scalafx.scene.Node
@@ -236,10 +235,10 @@ object LightView:
       )
 
   /**
-   * Creates a grid of labelled values.
+   * Creates a grid of labeled values.
    *
    * @param rows The labels and values to show.
-   * @return The grid of labelled values.
+   * @return The grid of labeled values.
    */
   private def grid(rows: Seq[(String, Node)]): Node =
     new GridPane:
@@ -306,7 +305,7 @@ object LightView:
         bar,
         new Label(text):
           prefWidth = 64
-          minWidth = Region.USE_PREF_SIZE
+          minWidth = Region.UsePrefSize
           styleClass += "field-value"
       )
 
