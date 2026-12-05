@@ -63,6 +63,7 @@
 
 .light-view .field-missing {
     -fx-font-size: 13px;
+    -fx-font-weight: normal;
     -fx-text-fill: -wl-faint;
     -fx-font-style: italic;
 }

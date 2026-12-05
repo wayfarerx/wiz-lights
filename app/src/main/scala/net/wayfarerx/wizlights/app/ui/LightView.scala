@@ -13,7 +13,6 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-
 package net.wayfarerx.wizlights
 package app
 package ui
@@ -23,7 +22,7 @@ import scalafx.geometry.{Insets, Pos}
 import scalafx.scene.Node
 import scalafx.scene.control.{Label, ProgressBar, ScrollPane}
 import scalafx.scene.effect.DropShadow
-import scalafx.scene.layout.{ColumnConstraints, GridPane, HBox, Priority, Region, StackPane, VBox}
+import scalafx.scene.layout.{HBox, Priority, Region, StackPane, VBox}
 import scalafx.scene.paint.{Color as Paint, CycleMethod, LinearGradient, Stop}
 import scalafx.scene.shape.Circle
 
@@ -32,28 +31,273 @@ import model.{Brightness, Color, Light, Scene, Signal, Speed, Status, Temperatur
 /**
  * A view that displays all the information about a light.
  *
- * The light being shown is held in the [[light]] property, so it can be set directly or bound to another property.
+ * The view's nodes are built once. The light being shown is held in the [[light]] property, which can be set directly
+ * or bound to another property, and the nodes are updated in place whenever it changes.
  *
  * @param initial The light to show initially, if any.
  */
 class LightView(initial: Option[Light] = None) extends ScrollPane:
 
+  import LightView.*
+
   /** The light this view shows, or none to show a placeholder. */
   val light: ObjectProperty[Option[Light]] = ObjectProperty(this, "light", initial)
 
+  /** The glow around the swatch of a light that is on. */
+  private val glow = new DropShadow:
+    radius = 28
+    spread = 0.25
+
+  /** The swatch that shows roughly what the light looks like. */
+  private val swatch = new Circle:
+    radius = 30
+
+  /** The MAC address of the light. */
+  private val title = styled("title")
+
+  /** The IP address of the light. */
+  private val subtitle = styled("subtitle")
+
+  /** Whether the light is on, off or unreachable. */
+  private val badge = styled("badge")
+
+  /** Explains why a light that isn't on has no settings. */
+  private val note = new Label:
+    styleClass += "note"
+    wrapText = true
+    managed <== visible
+
+  /** The mode the light is in. */
+  private val mode = styled("field-value")
+
+  /** The temperature of white light. */
+  private val temperature = Meter("meter-temperature")
+
+  /** A chip that shows a custom color. */
+  private val chip = new Region:
+    minWidth = 18
+    minHeight = 18
+    styleClass += "chip"
+
+  /** The hex code of a custom color. */
+  private val hex = styled("field-value")
+
+  /** The components of a custom color. */
+  private val components = styled("field-detail")
+
+  /** The name of a scene. */
+  private val sceneName = styled("field-value")
+
+  /** Whether a scene is static or dynamic. */
+  private val sceneKind = styled("pill")
+
+  /** The speed of a dynamic scene. */
+  private val speed = Meter()
+
+  /** The brightness of the light. */
+  private val brightness = Meter()
+
+  /** The bars that show the signal strength, weakest first. */
+  private val signalBars = (1 to 3).map: level =>
+    new Region:
+      minWidth = 5
+      maxWidth = 5
+      minHeight = 4 + level * 4
+      maxHeight = 4 + level * 4
+
+  /** The name of the signal strength. */
+  private val signalName = styled("field-value")
+
+  /** The device fields, each of which shows a value or that it is unknown. */
+  private val ipAddress, module, firmware, deviceType, home, room, group = styled("field-missing")
+
+  /** The row that shows the mode of a light that is on. */
+  private val modeRow = row("Mode", mode)
+
+  /** The row that shows the temperature of white light. */
+  private val temperatureRow = row("Temperature", temperature)
+
+  /** The row that shows a custom color. */
+  private val colorRow = row("Color", side(chip, hex, components))
+
+  /** The row that shows a scene. */
+  private val sceneRow = row("Scene", side(sceneName, sceneKind))
+
+  /** The row that shows the speed of a dynamic scene. */
+  private val speedRow = row("Speed", speed)
+
+  /** The row that shows the brightness of a light that is on. */
+  private val brightnessRow = row("Brightness", brightness)
+
+  /** Every node of the status card that is shown or hidden depending on the light's mode. */
+  private val statusNodes = Seq(note, modeRow, temperatureRow, colorRow, sceneRow, speedRow, brightnessRow)
+
+  /** The prompt shown when there is no light. */
+  private val placeholder = new VBox:
+    alignment = Pos.Center
+    styleClass += "placeholder"
+    managed <== visible
+    children = Seq(styled("placeholder-title", "No light selected"),
+      styled("placeholder-text", "Choose a light from the list to see its details."))
+
+  /** The details shown when there is a light. */
+  private val details = new VBox:
+    spacing = 16
+    padding = Insets(24)
+    managed <== visible
+    children = Seq(
+      new HBox:
+        spacing = 20
+        alignment = Pos.CenterLeft
+        styleClass += "card"
+        children = Seq(
+          new StackPane:
+            minWidth = 72
+            minHeight = 72
+            children = Seq(swatch)
+          ,
+          new VBox:
+            spacing = 4
+            hgrow = Priority.Always
+            children = Seq(title, subtitle)
+          ,
+          badge
+        )
+      ,
+      card("Status", statusNodes*),
+      card("Device",
+        row("IP address", ipAddress),
+        row("Signal", side(new HBox:
+          spacing = 2
+          alignment = Pos.BottomLeft
+          children = signalBars
+        , signalName)),
+        row("Module", module),
+        row("Firmware", firmware),
+        row("Device type", deviceType),
+        row("Home", home),
+        row("Room", room),
+        row("Group", group))
+    )
+
   fitToWidth = true
   styleClass += "light-view"
-  stylesheets += LightView.Stylesheet
-  light.onChange((_, _, current) => render(current))
-  render(initial)
+  stylesheets += Stylesheet
+  content = new StackPane:
+    alignment = Pos.TopCenter
+    children = Seq(placeholder, details)
+  light.onChange((_, _, current) => show(current))
+  show(initial)
 
   /**
-   * Replaces the contents of this view with the information about a light.
+   * Updates this view to show a light.
    *
    * @param current The light to show, if any.
    */
-  private def render(current: Option[Light]): Unit =
-    content = current.fold(LightView.placeholder)(LightView.details)
+  private def show(current: Option[Light]): Unit =
+    placeholder.visible = current.isEmpty
+    details.visible = current.isDefined
+    current.foreach: shown =>
+      title.text = shown.macAddress.toUpperCase.grouped(2).mkString(":")
+      subtitle.text = shown.ipAddress.fold("No known address")(address => address)
+      showStatus(shown.status)
+      showSignal(shown.signal)
+      showField(ipAddress, shown.ipAddress)
+      showField(module, shown.module)
+      showField(firmware, shown.firmware)
+      showField(deviceType, shown.device)
+      showField(home, shown.home)
+      showField(room, shown.room)
+      showField(group, shown.group)
+
+  /**
+   * Updates the badge, the swatch and the status card to show the status of a light.
+   *
+   * @param status The status of the light, if known.
+   */
+  private def showStatus(status: Option[Status]): Unit =
+    swatch.fill = fill(status)
+    glow.color = shine(status)
+    swatch.effect.value = if status.exists(_.isInstanceOf[Status.Enabled]) then glow.delegate else null
+    swatch.styleClass = "swatch" +: Option.when(status.isEmpty)("swatch-unknown").toSeq
+    status match
+      case None =>
+        badge.text = "Unreachable"
+        badge.styleClass = Seq("badge", "badge-unreachable")
+        note.text = "This light is not responding, so its status is unknown."
+        display(note)
+      case Some(Status.Disabled) =>
+        badge.text = "Off"
+        badge.styleClass = Seq("badge", "badge-off")
+        note.text = "This light is switched off."
+        display(note)
+      case Some(enabled: Status.Enabled) =>
+        badge.text = "On"
+        badge.styleClass = Seq("badge", "badge-on")
+        brightness.show(fraction(enabled.brightness, Brightness.Dimmest, Brightness.Brightest), s"${enabled.brightness}%")
+        enabled match
+          case Status.White(kelvin, _) =>
+            mode.text = "White"
+            temperature.show(fraction(kelvin, Temperature.Warmest, Temperature.Coolest), s"$kelvin K")
+            display(modeRow, temperatureRow, brightnessRow)
+          case Status.Custom(color, _) =>
+            mode.text = "Color"
+            chip.style = s"-fx-background-color: ${hexOf(blend(color))};"
+            hex.text = f"#${color.red}%02X${color.green}%02X${color.blue}%02X"
+            components.text = s"R ${color.red}  G ${color.green}  B ${color.blue}  C ${color.cool}  W ${color.warm}"
+            display(modeRow, colorRow, brightnessRow)
+          case Status.Defined.Static(scene, _) =>
+            mode.text = "Scene"
+            showScene(scene)
+            display(modeRow, sceneRow, brightnessRow)
+          case Status.Defined.Dynamic(scene, sceneSpeed, _) =>
+            mode.text = "Scene"
+            showScene(scene)
+            speed.show(fraction(sceneSpeed, Speed.Slowest, Speed.Fastest), sceneSpeed.toString)
+            display(modeRow, sceneRow, speedRow, brightnessRow)
+
+  /**
+   * Updates the scene row to show a scene.
+   *
+   * @param scene The scene to show.
+   */
+  private def showScene(scene: Scene): Unit =
+    sceneName.text = scene.name
+    sceneKind.text = if scene.isStatic then "Static" else "Dynamic"
+    sceneKind.styleClass = Seq("pill", if scene.isStatic then "pill-static" else "pill-dynamic")
+
+  /**
+   * Updates the signal row to show a signal strength.
+   *
+   * @param signal The signal strength, if known.
+   */
+  private def showSignal(signal: Option[Signal]): Unit =
+    val strength = signal.fold(0):
+      case Signal.Good => 3
+      case Signal.Fair => 2
+      case Signal.Poor => 1
+    val lit = signal.fold("signal-off")(signal => s"signal-${signal.toString.toLowerCase}")
+    signalBars.zipWithIndex.foreach: (bar, index) =>
+      bar.styleClass = Seq("signal-bar", if index < strength then lit else "signal-off")
+    showField(signalName, signal)
+
+  /**
+   * Updates a device field to show a value, or that the value is unknown.
+   *
+   * @param field The label of the field.
+   * @param value The value of the field, if known.
+   */
+  private def showField(field: Label, value: Option[Any]): Unit =
+    field.text = value.fold("Unknown")(_.toString)
+    field.styleClass = Seq(if value.isDefined then "field-value" else "field-missing")
+
+  /**
+   * Shows only the specified nodes of the status card.
+   *
+   * @param shown The nodes to show.
+   */
+  private def display(shown: Node*): Unit =
+    statusNodes.foreach(node => node.visible = shown.contains(node))
 
 /**
  * Definitions associated with light views.
@@ -66,320 +310,108 @@ object LightView:
   /** The color of a light that is reachable but switched off. */
   private val OffColor = Paint.rgb(58, 62, 70)
 
+  /** The colors a dynamic scene is drawn with. */
+  private val DynamicColors = List(Paint.web("#ff7eb3"), Paint.web("#7afcff"), Paint.web("#feff9c"))
+
   /** The cool white component of custom colors. */
   private val CoolWhite = (201, 226, 255)
 
   /** The warm white component of custom colors. */
   private val WarmWhite = (255, 147, 44)
 
-  /** Creates the contents shown when there is no light. */
-  private def placeholder: Node =
-    new VBox:
-      alignment = Pos.Center
-      styleClass += "placeholder"
-      children = Seq(
-        new Label("No light selected"):
-          styleClass += "placeholder-title"
-        ,
-        new Label("Choose a light from the list to see its details."):
-          styleClass += "placeholder-text"
-      )
+  /**
+   * A bar that shows a value within its range, followed by a caption.
+   *
+   * @param variant The style class that colors the bar.
+   */
+  private class Meter(variant: String = "meter-default") extends HBox:
+
+    /** The bar that shows the value. */
+    private val bar = new ProgressBar:
+      maxWidth = Double.MaxValue
+      hgrow = Priority.Always
+      styleClass ++= Seq("meter", variant)
+
+    /** The caption that describes the value. */
+    private val caption = new Label:
+      prefWidth = 64
+      minWidth = Region.UsePrefSize
+      styleClass += "field-value"
+
+    spacing = 12
+    alignment = Pos.CenterLeft
+    children = Seq(bar, caption)
+
+    /**
+     * Shows a value.
+     *
+     * @param position The position of the value within its range, from 0 to 1.
+     * @param text     The text that describes the value.
+     */
+    def show(position: Double, text: String): Unit =
+      bar.progress = position
+      caption.text = text
 
   /**
-   * Creates the contents that describe a light.
+   * Creates a label with a style class.
    *
-   * @param light The light to describe.
-   * @return The contents that describe the light.
+   * @param styleName The style class of the label.
+   * @param text      The initial text of the label.
+   * @return The label.
    */
-  private def details(light: Light): Node =
-    new VBox:
-      spacing = 16
-      padding = Insets(24)
-      children = Seq(header(light), card("Status", status(light.status)), card("Device", device(light)))
-
-  /**
-   * Creates the header that identifies a light and summarizes its state.
-   *
-   * @param light The light to identify.
-   * @return The header for the light.
-   */
-  private def header(light: Light): Node =
-    val (badgeText, badgeStyle) = light.status match
-      case None => "Unreachable" -> "badge-unreachable"
-      case Some(Status.Disabled) => "Off" -> "badge-off"
-      case Some(_: Status.Enabled) => "On" -> "badge-on"
-    new HBox:
-      spacing = 20
-      alignment = Pos.CenterLeft
-      styleClass += "card"
-      children = Seq(
-        swatch(light.status),
-        new VBox:
-          spacing = 4
-          hgrow = Priority.Always
-          children = Seq(
-            new Label(formatMac(light.macAddress)):
-              styleClass += "title"
-            ,
-            new Label(light.ipAddress.fold("No known address")(ip => ip)):
-              styleClass += "subtitle"
-          )
-        ,
-        new Label(badgeText):
-          styleClass ++= Seq("badge", badgeStyle)
-      )
-
-  /**
-   * Creates a swatch that shows roughly what a light looks like.
-   *
-   * @param status The status of the light, if known.
-   * @return The swatch for the light.
-   */
-  private def swatch(status: Option[Status]): Node =
-    val circle = new Circle:
-      radius = 30
-      styleClass += "swatch"
-    status match
-      case None =>
-        circle.fill = Paint.Transparent
-        circle.styleClass += "swatch-unknown"
-      case Some(Status.Disabled) =>
-        circle.fill = OffColor
-      case Some(enabled: Status.Enabled) =>
-        val paint = enabled match
-          case Status.White(temperature, _) => kelvin(temperature)
-          case Status.Custom(color, _) => blend(color)
-          case Status.Defined.Static(_, _) => kelvin(Temperature.Medium)
-          case Status.Defined.Dynamic(_, _, _) => Paint.web("#ff7eb3")
-        circle.fill = enabled match
-          case _: Status.Defined.Dynamic =>
-            LinearGradient(0, 0, 1, 1, true, CycleMethod.NoCycle,
-              Stop(0, Paint.web("#ff7eb3")), Stop(0.5, Paint.web("#7afcff")), Stop(1, Paint.web("#feff9c")))
-          case _ => paint
-        circle.effect = new DropShadow(28, paint):
-          spread = 0.25
-    new StackPane:
-      minWidth = 72
-      minHeight = 72
-      children = Seq(circle)
-
-  /**
-   * Creates the rows that describe the status of a light.
-   *
-   * @param status The status of the light, if known.
-   * @return The rows that describe the status.
-   */
-  private def status(status: Option[Status]): Node = status match
-    case None =>
-      note("This light is not responding, so its status is unknown.")
-    case Some(Status.Disabled) =>
-      note("This light is switched off.")
-    case Some(enabled: Status.Enabled) =>
-      val brightness = "Brightness" -> meter(fraction(enabled.brightness, Brightness.Dimmest, Brightness.Brightest), s"${enabled.brightness}%")
-      val rows = enabled match
-        case Status.White(temperature, _) => Seq(
-          "Mode" -> value("White"),
-          "Temperature" -> meter(fraction(temperature, Temperature.Warmest, Temperature.Coolest), s"$temperature K",
-            "meter-temperature")
-        )
-        case Status.Custom(color, _) => Seq(
-          "Mode" -> value("Color"),
-          "Color" -> colorValue(color)
-        )
-        case Status.Defined.Static(scene, _) => Seq(
-          "Mode" -> value("Scene"),
-          "Scene" -> sceneValue(scene)
-        )
-        case Status.Defined.Dynamic(scene, speed, _) => Seq(
-          "Mode" -> value("Scene"),
-          "Scene" -> sceneValue(scene),
-          "Speed" -> meter(fraction(speed, Speed.Slowest, Speed.Fastest), s"$speed")
-        )
-      grid(rows :+ brightness)
-
-  /**
-   * Creates the rows that describe the device behind a light.
-   *
-   * @param light The light to describe.
-   * @return The rows that describe the device.
-   */
-  private def device(light: Light): Node =
-    def optional(text: Option[Any]): Node = text.fold(missing)(text => value(text.toString))
-    grid(Seq(
-      "IP address" -> optional(light.ipAddress),
-      "Signal" -> light.signal.fold(missing)(signalValue),
-      "Module" -> optional(light.module),
-      "Firmware" -> optional(light.firmware),
-      "Device type" -> optional(light.device),
-      "Home" -> optional(light.home),
-      "Room" -> optional(light.room),
-      "Group" -> optional(light.group)
-    ))
+  private def styled(styleName: String, text: String = ""): Label =
+    new Label(text):
+      styleClass += styleName
 
   /**
    * Creates a titled card.
    *
-   * @param title   The title of the card.
-   * @param content The content of the card.
+   * @param heading The heading of the card.
+   * @param rows    The rows of the card.
    * @return The titled card.
    */
-  private def card(title: String, content: Node): Node =
+  private def card(heading: String, rows: Node*): VBox =
     new VBox:
       spacing = 12
       styleClass += "card"
-      children = Seq(
-        new Label(title.toUpperCase):
-          styleClass += "card-title"
-        ,
-        content
-      )
+      children = styled("card-title", heading.toUpperCase) +: new VBox:
+        spacing = 10
+        children = rows
+      +: Nil
 
   /**
-   * Creates a grid of labeled values.
+   * Creates a row that labels a value, which is removed from the layout while it is hidden.
    *
-   * @param rows The labels and values to show.
-   * @return The grid of labeled values.
+   * @param name  The name of the value.
+   * @param value The node that shows the value.
+   * @return The row.
    */
-  private def grid(rows: Seq[(String, Node)]): Node =
-    new GridPane:
-      hgap = 24
-      vgap = 10
-      columnConstraints = Seq(
-        new ColumnConstraints:
+  private def row(name: String, value: Node): HBox =
+    new HBox:
+      spacing = 24
+      alignment = Pos.CenterLeft
+      managed <== visible
+      children = Seq(
+        new Label(name):
           minWidth = 110
-        ,
-        new ColumnConstraints:
-          hgrow = Priority.Always
-      )
-      rows.zipWithIndex.foreach { case ((label, node), row) =>
-        add(new Label(label):
+          prefWidth = 110
           styleClass += "field-label"
-        , 0, row)
-        add(node, 1, row)
-      }
-
-  /**
-   * Creates a value label.
-   *
-   * @param text The text of the value.
-   * @return The value label.
-   */
-  private def value(text: String): Label =
-    new Label(text):
-      styleClass += "field-value"
-
-  /** Creates the label shown in place of a value that is not known. */
-  private def missing: Label =
-    new Label("Unknown"):
-      styleClass += "field-missing"
-
-  /**
-   * Creates an explanatory note.
-   *
-   * @param text The text of the note.
-   * @return The note.
-   */
-  private def note(text: String): Label =
-    new Label(text):
-      styleClass += "note"
-      wrapText = true
-
-  /**
-   * Creates a meter that shows a value within its range.
-   *
-   * @param position The position of the value within its range, from 0 to 1.
-   * @param text     The text that describes the value.
-   * @param variant  An additional style class for the meter.
-   * @return The meter.
-   */
-  private def meter(position: Double, text: String, variant: String = "meter-default"): Node =
-    val bar = new ProgressBar:
-      progress = position
-      maxWidth = Double.MaxValue
-      hgrow = Priority.Always
-      styleClass ++= Seq("meter", variant)
-    new HBox:
-      spacing = 12
-      alignment = Pos.CenterLeft
-      children = Seq(
-        bar,
-        new Label(text):
-          prefWidth = 64
-          minWidth = Region.UsePrefSize
-          styleClass += "field-value"
-      )
-
-  /**
-   * Creates a value that shows a custom color.
-   *
-   * @param color The color to show.
-   * @return The value that shows the color.
-   */
-  private def colorValue(color: Color): Node =
-    val components = Seq(
-      s"R ${color.red}", s"G ${color.green}", s"B ${color.blue}", s"C ${color.cool}", s"W ${color.warm}"
-    ).mkString("  ")
-    new HBox:
-      spacing = 10
-      alignment = Pos.CenterLeft
-      children = Seq(
-        new Region:
-          minWidth = 18
-          minHeight = 18
-          styleClass += "chip"
-          style = s"-fx-background-color: ${hex(blend(color))};"
         ,
-        value(f"#${color.red}%02X${color.green}%02X${color.blue}%02X"),
-        new Label(components):
-          styleClass += "field-detail"
+        value
       )
+      HBox.setHgrow(value, Priority.Always)
 
   /**
-   * Creates a value that shows a scene.
+   * Lays out nodes side by side.
    *
-   * @param shown The scene to show.
-   * @return The value that shows the scene.
+   * @param nodes The nodes to lay out.
+   * @return The line of nodes.
    */
-  private def sceneValue(shown: Scene): Node =
+  private def side(nodes: Node*): HBox =
     new HBox:
       spacing = 10
       alignment = Pos.CenterLeft
-      children = Seq(
-        value(shown.name),
-        new Label(if shown.isStatic then "Static" else "Dynamic"):
-          styleClass ++= Seq("pill", if shown.isStatic then "pill-static" else "pill-dynamic")
-      )
-
-  /**
-   * Creates a value that shows a signal strength.
-   *
-   * @param signal The signal strength to show.
-   * @return The value that shows the signal strength.
-   */
-  private def signalValue(signal: Signal): Node =
-    val strength = signal match
-      case Signal.Good => 3
-      case Signal.Fair => 2
-      case Signal.Poor => 1
-    val bars = (1 to 3).map { level =>
-      new Region:
-        minWidth = 5
-        maxWidth = 5
-        minHeight = 4 + level * 4
-        maxHeight = 4 + level * 4
-        styleClass ++= Seq("signal-bar", if level <= strength then s"signal-${signal.toString.toLowerCase}" else "signal-off")
-    }
-    new HBox:
-      spacing = 10
-      alignment = Pos.CenterLeft
-      children = Seq(
-        new HBox:
-          spacing = 2
-          alignment = Pos.BottomLeft
-          children = bars
-        ,
-        value(signal.toString)
-      )
+      children = nodes
 
   /**
    * Returns the position of a value within a range.
@@ -393,13 +425,31 @@ object LightView:
     ((value - minimum).toDouble / (maximum - minimum)).max(0).min(1)
 
   /**
-   * Formats a MAC address as colon-separated pairs of upper case digits.
+   * Returns the color a light shines with.
    *
-   * @param macAddress The MAC address to format.
-   * @return The formatted MAC address.
+   * @param status The status of the light, if known.
+   * @return The color the light shines with, which is transparent if it isn't on.
    */
-  private def formatMac(macAddress: String): String =
-    macAddress.toUpperCase.grouped(2).mkString(":")
+  private def shine(status: Option[Status]): Paint = status match
+    case Some(Status.White(temperature, _)) => kelvin(temperature)
+    case Some(Status.Custom(color, _)) => blend(color)
+    case Some(_: Status.Defined.Static) => kelvin(Temperature.Medium)
+    case Some(_: Status.Defined.Dynamic) => DynamicColors.head
+    case _ => Paint.Transparent
+
+  /**
+   * Returns the fill of the swatch for a light.
+   *
+   * @param status The status of the light, if known.
+   * @return The fill of the swatch.
+   */
+  private def fill(status: Option[Status]): scalafx.scene.paint.Paint = status match
+    case None => Paint.Transparent
+    case Some(Status.Disabled) => OffColor
+    case Some(_: Status.Defined.Dynamic) =>
+      LinearGradient(0, 0, 1, 1, true, CycleMethod.NoCycle,
+        DynamicColors.zipWithIndex.map((color, index) => Stop(index / (DynamicColors.size - 1.0), color)))
+    case Some(_) => shine(status)
 
   /**
    * Approximates the color of white light at a temperature.
@@ -449,5 +499,5 @@ object LightView:
    * @param color The color to format.
    * @return The CSS hex color.
    */
-  private def hex(color: Paint): String =
+  private def hexOf(color: Paint): String =
     f"#${(color.red * 255).round}%02x${(color.green * 255).round}%02x${(color.blue * 255).round}%02x"
