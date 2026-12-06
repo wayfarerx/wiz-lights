@@ -33,6 +33,8 @@ import zio.{IO, ZIO}
  * @param refreshInterval   The frequency of local network topology refreshes.
  * @param registrationTtl   The duration after which a bulb registration is refreshed.
  * @param pushTimeout       The time without a push from a registered bulb after which it is registered with again.
+ * @param silenceTimeout    The time without hearing from a reachable device after which it is probed, so a device that
+ *                          lost power is marked unreachable when the probe goes unanswered.
  * @param purgeTimeout      The timeout for devices that do not respond.
  * @param settingsMaxAge    The age after which device settings are read again.
  * @param coalesceWindow    The minimum time between updates sent to the same device.
@@ -56,6 +58,7 @@ case class Configuration private(
   refreshInterval: FiniteDuration,
   registrationTtl: FiniteDuration,
   pushTimeout: FiniteDuration,
+  silenceTimeout: FiniteDuration,
   purgeTimeout: FiniteDuration,
   settingsMaxAge: FiniteDuration,
   coalesceWindow: FiniteDuration,
@@ -91,11 +94,24 @@ object Configuration:
   /** The default frequency of local network topology refreshes. */
   val DefaultRefreshInterval: FiniteDuration = 40.seconds
 
-  /** The default duration after which a bulb registration is refreshed. */
-  val DefaultRegistrationTtl: FiniteDuration = 5.minutes
+  /**
+   * The default duration after which a bulb registration is refreshed. Bulbs stop pushing about 30 seconds after they
+   * were last registered with, and push a heartbeat every 5 seconds until then.
+   */
+  val DefaultRegistrationTtl: FiniteDuration = 30.seconds
 
-  /** The default time without a push from a registered bulb after which it is registered with again. */
-  val DefaultPushTimeout: FiniteDuration = 1.minute
+  /**
+   * The default time without a push from a registered bulb after which it is registered with again: two and a half of
+   * the 5 second heartbeats. This keeps pushes flowing from bulbs whose registrations last less time than expected,
+   * whatever the registration TTL is.
+   */
+  val DefaultPushTimeout: FiniteDuration = 12500.milliseconds
+
+  /**
+   * The default time without hearing from a reachable device after which it is probed: one and a half of the 5 second
+   * heartbeats registered bulbs push, so a single lost heartbeat only costs a probe.
+   */
+  val DefaultSilenceTimeout: FiniteDuration = 7500.milliseconds
 
   /** The default timeout for devices that do not respond. */
   val DefaultPurgeTimeout: FiniteDuration = 3.minutes
@@ -149,6 +165,8 @@ object Configuration:
    * @param refreshInterval   The frequency of local network topology refreshes.
    * @param registrationTtl   The duration after which a bulb registration is refreshed.
    * @param pushTimeout       The time without a push from a registered bulb after which it is registered with again.
+   * @param silenceTimeout    The time without hearing from a reachable device after which it is probed, so a device
+   *                          that lost power is marked unreachable when the probe goes unanswered.
    * @param purgeTimeout      The timeout for devices that do not respond.
    * @param settingsMaxAge    The age after which device settings are read again.
    * @param coalesceWindow    The minimum time between updates sent to the same device.
@@ -173,6 +191,7 @@ object Configuration:
     refreshInterval: FiniteDuration = DefaultRefreshInterval,
     registrationTtl: FiniteDuration = DefaultRegistrationTtl,
     pushTimeout: FiniteDuration = DefaultPushTimeout,
+    silenceTimeout: FiniteDuration = DefaultSilenceTimeout,
     purgeTimeout: FiniteDuration = DefaultPurgeTimeout,
     settingsMaxAge: FiniteDuration = DefaultSettingsMaxAge,
     coalesceWindow: FiniteDuration = DefaultCoalesceWindow,
@@ -194,6 +213,7 @@ object Configuration:
       validRefreshInterval(refreshInterval) validate
       validRegistrationTtl(registrationTtl) validate
       validPushTimeout(pushTimeout) validate
+      validSilenceTimeout(silenceTimeout) validate
       validPurgeTimeout(purgeTimeout) validate
       validSettingsMaxAge(settingsMaxAge) validate
       validCoalesceWindow(coalesceWindow) validate
@@ -214,6 +234,7 @@ object Configuration:
         refreshInterval,
         registrationTtl,
         pushTimeout,
+        silenceTimeout,
         purgeTimeout,
         settingsMaxAge,
         coalesceWindow,
@@ -283,6 +304,15 @@ object Configuration:
   private def validPushTimeout(pushTimeout: FiniteDuration): IO[IllegalArgumentException, Unit] =
     ZIO.fail(IllegalArgumentException(s"Invalid push timeout: $pushTimeout."))
       .unless(pushTimeout > Duration.Zero).unit
+
+  /**
+   * Validates that the silence timeout is a positive duration.
+   *
+   * @param silenceTimeout The silence timeout to validate.
+   */
+  private def validSilenceTimeout(silenceTimeout: FiniteDuration): IO[IllegalArgumentException, Unit] =
+    ZIO.fail(IllegalArgumentException(s"Invalid silence timeout: $silenceTimeout."))
+      .unless(silenceTimeout > Duration.Zero).unit
 
   /**
    * Validates that the purge timeout is a positive duration.

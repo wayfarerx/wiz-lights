@@ -45,6 +45,7 @@ object ConfigurationSpec extends ZIOSpecDefault:
         config.refreshInterval == Configuration.DefaultRefreshInterval,
         config.registrationTtl == Configuration.DefaultRegistrationTtl,
         config.pushTimeout == Configuration.DefaultPushTimeout,
+        config.silenceTimeout == Configuration.DefaultSilenceTimeout,
         config.purgeTimeout == Configuration.DefaultPurgeTimeout,
         config.settingsMaxAge == Configuration.DefaultSettingsMaxAge,
         config.coalesceWindow == Configuration.DefaultCoalesceWindow,
@@ -75,6 +76,7 @@ object ConfigurationSpec extends ZIOSpecDefault:
           refreshInterval = 15.seconds,
           registrationTtl = 2.minutes,
           pushTimeout = 45.seconds,
+          silenceTimeout = 12.seconds,
           purgeTimeout = 1.minute,
           settingsMaxAge = 30.minutes,
           coalesceWindow = 75.milliseconds,
@@ -97,6 +99,7 @@ object ConfigurationSpec extends ZIOSpecDefault:
         config.refreshInterval == 15.seconds,
         config.registrationTtl == 2.minutes,
         config.pushTimeout == 45.seconds,
+        config.silenceTimeout == 12.seconds,
         config.purgeTimeout == 1.minute,
         config.settingsMaxAge == 30.minutes,
         config.coalesceWindow == 75.milliseconds,
@@ -114,9 +117,9 @@ object ConfigurationSpec extends ZIOSpecDefault:
         config.hashCode == config.hashCode,
         config.toString.contains("Configuration"),
         config match
-          case Configuration(iw, cp, lp, di, ri, rt, pu, pt, sm, cw, bp, it, gh, rs, ia, pf, td, rf, rb, kd) =>
+          case Configuration(iw, cp, lp, di, ri, rt, pu, st, pt, sm, cw, bp, it, gh, rs, ia, pf, td, rf, rb, kd) =>
             iw == 1000 && cp == 12345 && lp == 12346 && di == 10.seconds && ri == 15.seconds &&
-              rt == 2.minutes && pu == 45.seconds && pt == 1.minute && sm == 30.minutes &&
+              rt == 2.minutes && pu == 45.seconds && st == 12.seconds && pt == 1.minute && sm == 30.minutes &&
               cw == 75.milliseconds && bp == 10.milliseconds && it == 45.seconds && gh == 250.milliseconds &&
               rs == 750.milliseconds && ia == 3.0 && pf == 4.0 && td == 1.second && rf == 0.4 &&
               rb == customBackoffs && kd == customDevices.toSet
@@ -177,6 +180,13 @@ object ConfigurationSpec extends ZIOSpecDefault:
       for
         zero <- Configuration.make(pushTimeout = Duration.Zero).exit
         negative <- Configuration.make(pushTimeout = negativeSecond).exit
+      yield assert(zero)(fails(isSubtype[IllegalArgumentException](anything))) &&
+        assert(negative)(fails(isSubtype[IllegalArgumentException](anything)))
+    },
+    test("reject invalid silence timeouts") {
+      for
+        zero <- Configuration.make(silenceTimeout = Duration.Zero).exit
+        negative <- Configuration.make(silenceTimeout = negativeSecond).exit
       yield assert(zero)(fails(isSubtype[IllegalArgumentException](anything))) &&
         assert(negative)(fails(isSubtype[IllegalArgumentException](anything)))
     },

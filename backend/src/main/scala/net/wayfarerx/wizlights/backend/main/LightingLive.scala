@@ -191,6 +191,7 @@ object LightingLive:
     receiver = Receiver(Duration.fromScala(configuration.settingsMaxAge), store, dispatcher, registrar, network, clock)
     housekeeper = Housekeeper(
       Duration.fromScala(configuration.discoveryInterval),
+      Duration.fromScala(configuration.silenceTimeout),
       Duration.fromScala(configuration.purgeTimeout),
       Duration.fromScala(configuration.settingsMaxAge),
       configuration.inactivityFactor,

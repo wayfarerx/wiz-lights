@@ -18,6 +18,11 @@ package net.wayfarerx.wizlights
 package app
 package main
 
+import java.util
+import java.util.ArrayList
+import java.util.concurrent.LinkedBlockingQueue
+
+import scala.jdk.CollectionConverters.*
 import scala.util.control.NonFatal
 
 import scalafx.Includes.*
@@ -27,9 +32,7 @@ import scalafx.scene.control.SelectionMode
 import scalafx.scene.input.KeyCode
 import scalafx.scene.layout.BorderPane
 import scalafx.stage.Stage
-
-import zio.{Clock, RIO, Scope, Task, ZIO, ZIOAppDefault, ZLayer}
-
+import zio.{Clock, RIO, Scope, Task, UIO, URIO, ZIO, ZIOAppDefault, ZLayer}
 import backend.Configuration
 import backend.main.LightingLive
 import backend.network.NetworkLive
@@ -72,18 +75,50 @@ object Main extends ZIOAppDefault:
   /**
    * Shows the main window, keeping its tree of lights in sync with the lighting service until the window is closed.
    *
-   * The tree is built on the JavaFX thread before the subscription starts, and only updated on that thread, so no
-   * event is missed. Building it on any other thread can deadlock with JavaFX's own class initialization.
+   * The settings, which hold the names the user has given to items, are loaded before the tree is built and saved in
+   * the background as they change. The tree is built on the JavaFX thread before the subscription starts, and only
+   * updated on that thread, so no event is missed. Building it on any other thread can deadlock with JavaFX's own class initialization.
    *
    * @param lighting The lighting service to show the lights of.
    */
   private def userInterface(lighting: Lighting): RIO[Scope, Unit] =
     for
-      tree <- onJavaFx(LightingView())
+      settings <- Settings.make()
+      initial <- settings.get
+      rename <- renamer(settings)
+      tree <- onJavaFx(LightingView(initial, rename))
       events <- lighting.subscribe
       _ <- events.foreach((light, _) => ZIO.succeed(Platform.runLater(tree.update(light)))).forkScoped
       _ <- window(tree)
     yield ()
+
+  /**
+   * Starts recording renames in the settings, returning the function the tree calls with each one.
+   *
+   * The function only adds the rename to a queue, so the JavaFX thread never runs an effect or waits on one. A fiber
+   * records the queued renames in order, and any still queued when the scope closes are recorded before the settings
+   * write their final changes.
+   *
+   * @param settings The settings to record renames in.
+   * @return A function that queues an item's new name, or the removal of its name, by key.
+   */
+  private def renamer(settings: Settings): URIO[Scope, (String, Option[String]) => Unit] =
+    val queue = LinkedBlockingQueue[(String, Option[String])]()
+    val drain: UIO[Unit] =
+      ZIO.succeed:
+        val drained = util.ArrayList[(String, Option[String])]()
+        queue.drainTo(drained)
+        drained.asScala.toList
+      .flatMap(ZIO.foreachDiscard(_)((key, name) => settings.rename(key, name)))
+    val record: UIO[Nothing] =
+      ZIO.uninterruptibleMask(restore => restore(ZIO.attemptBlockingInterrupt(queue.take()).orDie)
+        .flatMap((key, name) => settings.rename(key, name))).forever
+    for
+      _ <- ZIO.addFinalizer(drain)
+      _ <- record.forkScoped
+    yield (key, name) =>
+      queue.add(key -> name)
+      ()
 
   /**
    * Evaluates an expression on the JavaFX thread.
@@ -118,17 +153,19 @@ object Main extends ZIOAppDefault:
    * Builds the main window, which shows the tree of lights on the left and the details of the selected light on the
    * right.
    *
-   * At most one item can be selected, and pressing escape clears the selection. The details show the selected light,
-   * or a placeholder if nothing, a room or a group is selected. The tree keeps its selection as lights move within it.
+   * At most one item can be selected, and pressing escape clears the selection unless an item is being renamed. The
+   * details show the selected light and its name, or a placeholder if nothing, a room or a group is selected. The tree keeps its selection as lights move within it.
    *
    * @param tree The tree of lights to show.
    */
   private def mainWindow(tree: LightingView): Stage =
     tree.prefWidth = 250
     tree.selectionModel().selectionMode = SelectionMode.Single
-    tree.onKeyPressed = event => if event.code == KeyCode.Escape then tree.selectionModel().clearSelection()
+    tree.onKeyPressed = event =>
+      if event.code == KeyCode.Escape && tree.delegate.getEditingItem == null then tree.selectionModel().clearSelection()
 
     val details = new LightView
+    tree.selectedName.onChange((_, _, selected) => details.name.value = selected)
     tree.selectedLight.onChange((_, _, selected) => details.light.value = selected)
 
     new Stage:

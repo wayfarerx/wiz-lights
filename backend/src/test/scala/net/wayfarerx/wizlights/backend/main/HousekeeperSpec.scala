@@ -32,9 +32,9 @@ import RecordingNetwork.*
 /**
  * Specifications for the housekeeper.
  *
- * Discovery runs every second, devices are marked unreachable after 2.5 seconds of silence, purges run every three
- * seconds, silent devices are forgotten after ten seconds, settings are read again after five seconds, and topology
- * changes settle for 100 ms.
+ * Unless a test says otherwise, discovery runs every second, reachable devices are probed after a minute of silence,
+ * devices are marked unreachable after 2.5 seconds of silence, purges run every three seconds, silent devices are
+ * forgotten after ten seconds, settings are read again after five seconds, and topology changes settle for 100 ms.
  */
 object HousekeeperSpec extends ZIOSpecDefault:
 
@@ -44,10 +44,16 @@ object HousekeeperSpec extends ZIOSpecDefault:
   /**
    * Creates a dispatcher fixture with a local host for the first device, and a housekeeper over it.
    *
-   * @param knownDevices The IP addresses of devices that broadcasts do not reach.
+   * @param knownDevices      The IP addresses of devices that broadcasts do not reach.
+   * @param discoveryInterval The time between discovery attempts, in milliseconds.
+   * @param silenceTimeout    The time without hearing from a reachable device after which it is probed, in milliseconds.
    * @return The dispatcher fixture and the housekeeper.
    */
-  def housekeeper(knownDevices: Set[InetAddress] = Set(remote)): URIO[Scope, (Fixture, Housekeeper)] = for
+  def housekeeper(
+    knownDevices: Set[InetAddress] = Set(remote),
+    discoveryInterval: Long = 1000L,
+    silenceTimeout: Long = 60000L
+  ): URIO[Scope, (Fixture, Housekeeper)] = for
     f <- DispatcherSpec.fixture()
     clock <- ZIO.clock
     _ <- f.network.localhosts.set(Map(ipA -> (LocalMac, LocalIp)))
@@ -61,7 +67,8 @@ object HousekeeperSpec extends ZIOSpecDefault:
       clock
     )
   yield f -> Housekeeper(
-    Duration.fromMillis(1000L),
+    Duration.fromMillis(discoveryInterval),
+    Duration.fromMillis(silenceTimeout),
     Duration.fromMillis(10000L),
     Duration.fromMillis(5000L),
     2.5,
@@ -127,6 +134,41 @@ object HousekeeperSpec extends ZIOSpecDefault:
         discovery.contains(Outgoing.Send(Set(remote), GetPilotRequest())),
         stateA.state.isEmpty,
         stateB.state.contains(true)
+      )
+    },
+    test("watch probes reachable devices that go silent and marks them unreachable if the probe goes unanswered") {
+      for
+        (f, housekeeper) <- housekeeper(Set.empty, discoveryInterval = 60000L, silenceTimeout = 400L)
+        _ <- f.known(a, ipA)
+        _ <- f.known(b, ipB)
+        _ <- f.known(c, ipC, None)
+        _ <- housekeeper.run
+        _ <- settle
+        _ <- f.network.drain
+        heartbeat = (from: Int, to: Int) =>
+          ZIO.foreachDiscard(from to to)(step => advance(100L) *> f.store.touch(b, step * 100L))
+        _ <- heartbeat(1, 3)
+        quiet <- f.getPilots(ipA)
+        _ <- heartbeat(4, 6)
+        probed <- f.getPilots(ipA)
+        probedState <- f.state(a)
+        _ <- heartbeat(7, 16)
+        stateA <- f.state(a)
+        stateB <- f.state(b)
+        probesA <- f.getPilots(ipA)
+        _ <- heartbeat(17, 30)
+        laterA <- f.getPilots(ipA)
+        probesB <- f.getPilots(ipB)
+        probesC <- f.getPilots(ipC)
+      yield assertTrue(
+        quiet.isEmpty,
+        probed.nonEmpty,
+        probedState.state.contains(true),
+        stateA.state.isEmpty,
+        stateB.state.contains(true),
+        laterA.size == probesA.size,
+        probesB.isEmpty,
+        probesC.isEmpty
       )
     },
     test("purges forget silent devices and read stale settings") {

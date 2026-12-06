@@ -31,17 +31,23 @@ import model.{Brightness, Color, Light, Scene, Signal, Speed, Status, Temperatur
 /**
  * A view that displays all the information about a light.
  *
- * The view's nodes are built once. The light being shown is held in the [[light]] property, which can be set directly
- * or bound to another property, and the nodes are updated in place whenever it changes.
+ * The view's nodes are built once. The light being shown is held in the [[light]] property and its name in the
+ * [[name]] property. Either can be set directly or bound to another property, and the nodes are updated in place
+ * whenever they change. A named light is titled with its name, with its IP address followed by its MAC address
+ * below. Otherwise it is titled with its MAC address. The MAC address is also always listed with the device fields.
  *
- * @param initial The light to show initially, if any.
+ * @param initial     The light to show initially, if any.
+ * @param initialName The name of the light to show initially, if it has one.
  */
-class LightView(initial: Option[Light] = None) extends ScrollPane:
+class LightView(initial: Option[Light] = None, initialName: Option[String] = None) extends ScrollPane:
 
   import LightView.*
 
   /** The light this view shows, or none to show a placeholder. */
   val light: ObjectProperty[Option[Light]] = ObjectProperty(this, "light", initial)
+
+  /** The name the user gave the light this view shows, or none if it has no name. */
+  val name: ObjectProperty[Option[String]] = ObjectProperty(this, "name", initialName)
 
   /** The glow around the swatch of a light that is on. */
   private val glow = new DropShadow:
@@ -52,10 +58,10 @@ class LightView(initial: Option[Light] = None) extends ScrollPane:
   private val swatch = new Circle:
     radius = 30
 
-  /** The MAC address of the light. */
+  /** The name of the light, or its MAC address if it has no name. */
   private val title = styled("title")
 
-  /** The IP address of the light. */
+  /** The IP address of the light, followed by its MAC address if it has a name. */
   private val subtitle = styled("subtitle")
 
   /** Whether the light is on, off or unreachable. */
@@ -107,6 +113,9 @@ class LightView(initial: Option[Light] = None) extends ScrollPane:
 
   /** The name of the signal strength. */
   private val signalName = styled("field-value")
+
+  /** The MAC address of the light. */
+  private val macAddress = styled("field-value")
 
   /** The device fields, each of which shows a value or that it is unknown. */
   private val ipAddress, module, firmware, deviceType, home, room, group = styled("field-missing")
@@ -167,6 +176,7 @@ class LightView(initial: Option[Light] = None) extends ScrollPane:
       card("Status", statusNodes*),
       card("Device",
         row("IP address", ipAddress),
+        row("MAC address", macAddress),
         row("Signal", side(new HBox:
           spacing = 2
           alignment = Pos.BottomLeft
@@ -187,6 +197,7 @@ class LightView(initial: Option[Light] = None) extends ScrollPane:
     alignment = Pos.TopCenter
     children = Seq(placeholder, details)
   light.onChange((_, _, current) => show(current))
+  name.onChange((_, _, _) => show(light.value))
   show(initial)
 
   /**
@@ -198,8 +209,11 @@ class LightView(initial: Option[Light] = None) extends ScrollPane:
     placeholder.visible = current.isEmpty
     details.visible = current.isDefined
     current.foreach: shown =>
-      title.text = shown.macAddress.toUpperCase.grouped(2).mkString(":")
-      subtitle.text = shown.ipAddress.fold("No known address")(address => address)
+      val mac = shown.macAddress.toUpperCase.grouped(2).mkString(":")
+      val address = shown.ipAddress.fold("No known address")(address => address)
+      title.text = name.value.getOrElse(mac)
+      subtitle.text = name.value.fold(address)(_ => s"$address  ·  $mac")
+      macAddress.text = mac
       showStatus(shown.status)
       showSignal(shown.signal)
       showField(ipAddress, shown.ipAddress)

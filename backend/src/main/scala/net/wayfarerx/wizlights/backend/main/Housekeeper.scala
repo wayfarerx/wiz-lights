@@ -30,11 +30,13 @@ import protocol.*
  *
  *  - `announce` once, at start-up.
  *  - `discover` every discovery interval.
+ *  - `watch` every quarter of the silence timeout.
  *  - Registration refresh every half registration lifetime or half push timeout, whichever is shorter.
  *  - `purge` every discovery interval × π.
  *  - Forced registration and `discover` whenever the local network topology changes.
  *
  * @param discoveryInterval The time between discovery attempts.
+ * @param silenceTimeout    The time without hearing from a reachable device after which it is probed.
  * @param purgeTimeout      The time after which a silent device is forgotten.
  * @param settingsMaxAge    The age after which device settings are read again.
  * @param inactivityFactor  The number of discovery intervals a silent device has before it is marked unreachable.
@@ -49,6 +51,7 @@ import protocol.*
  */
 private final class Housekeeper(
   discoveryInterval: Duration,
+  silenceTimeout: Duration,
   purgeTimeout: Duration,
   settingsMaxAge: Duration,
   inactivityFactor: Double,
@@ -65,6 +68,9 @@ private final class Housekeeper(
   /** The time after which a silent device is marked unreachable. */
   private val inactiveAfterMillis: Long = (discoveryInterval.toMillis * inactivityFactor).toLong
 
+  /** The time between checks for reachable devices that have gone silent. */
+  private val watchInterval: Duration = silenceTimeout.dividedBy(4)
+
   /** The time between purges, chosen so purges do not line up with discovery attempts. */
   private val purgeInterval: Duration = Duration.fromNanos((discoveryInterval.toNanos * purgeFactor).toLong)
 
@@ -77,6 +83,7 @@ private final class Housekeeper(
       .forkScoped
     _ <- announce
     _ <- logged("discovery")(discover).repeat(Schedule.fixed(discoveryInterval)).delay(discoveryInterval).forkScoped
+    _ <- logged("watch")(watch).repeat(Schedule.fixed(watchInterval)).delay(watchInterval).forkScoped
     _ <- logged("registration")(registrar.refreshAll).repeat(Schedule.fixed(registrar.refreshInterval)).forkScoped
     _ <- logged("purge")(purge).repeat(Schedule.fixed(purgeInterval)).forkScoped
   yield ()
@@ -115,6 +122,20 @@ private final class Housekeeper(
     _ <- dispatcher.ensure(silent, GetPilotRequest())
     _ <- ZIO.when(knownDevices.nonEmpty)(network.publish(Outgoing.Send(knownDevices, GetPilotRequest())))
     _ <- store.disconnectInactive(now - inactiveAfterMillis)
+  yield ()
+
+  /**
+   * Probes reachable devices that haven't been heard from for the silence timeout. Registered devices push a heartbeat
+   * every few seconds, so one that falls silent has probably lost power. An unanswered probe marks it unreachable.
+   */
+  private def watch: UIO[Unit] = for
+    now <- clock.millis
+    devices <- store.snapshot
+    silent = devices.values.collect {
+      case state if state.state.isDefined && state.inetAddress.isDefined &&
+        state.lastSeen.forall(_ <= now - silenceTimeout.toMillis) => state.macAddress
+    }
+    _ <- dispatcher.ensure(silent, GetPilotRequest()).when(silent.nonEmpty)
   yield ()
 
   /**
