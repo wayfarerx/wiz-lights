@@ -35,7 +35,7 @@ import model.{Group, Light, MacAddress, Room}
  * A tree view that shows the topology of the lights known to the application.
  *
  * The (hidden) root contains rooms, rooms contain groups followed by lights, and groups contain lights. Each item is
- * labeled with the name the user gave it, if any. Otherwise rooms and groups are labeled "Room: " or "Group: " followed
+ * labeled with the name the user gave it, if any. Otherwise, rooms and groups are labeled "Room: " or "Group: " followed
  * by their ID, and lights by their MAC address. Each level is sorted by label, ignoring case and comparing runs of
  * digits as numbers, so "Group: 2" comes before "Group: 10". An item moves to its new place when it is renamed.
  *
@@ -323,7 +323,7 @@ class LightingView private (
   /**
    * A tree cell that renames its item when the label is double-clicked.
    *
-   * Both the press and the release of the double-click are consumed, because the cell's behavior acts on the press if
+   * Both the press and the release of the double click are consumed, because the cell's behavior acts on the press if
    * the item wasn't selected and on the release if it was.
    */
   private final class NameCell extends jfxsc.cell.TextFieldTreeCell[String](DefaultStringConverter()):
@@ -336,7 +336,7 @@ class LightingView private (
     )
 
     /**
-     * Returns true if a mouse event is part of a double-click on the label of an item that isn't being edited.
+     * Returns true if a mouse event is part of a double click on the label of an item that isn't being edited.
      *
      * @param event The mouse event to check.
      * @return True if the event should rename the item.
@@ -368,7 +368,7 @@ class LightingView private (
  */
 object LightingView:
 
-  /** How many pixels beyond either end of a label a double-click still renames its item. */
+  /** How many pixels beyond either end of a label a double click still renames its item. */
   private val LabelSlack = 4.0
 
   /** The runs of digits and of other characters in a label. */
