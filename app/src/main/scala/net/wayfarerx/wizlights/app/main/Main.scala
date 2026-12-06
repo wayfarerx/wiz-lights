@@ -22,9 +22,8 @@ import scala.util.control.NonFatal
 
 import scalafx.Includes.*
 import scalafx.application.Platform
-import scalafx.collections.ObservableBuffer
 import scalafx.scene.Scene
-import scalafx.scene.control.{ListView, SelectionMode}
+import scalafx.scene.control.SelectionMode
 import scalafx.scene.input.KeyCode
 import scalafx.scene.layout.BorderPane
 import scalafx.stage.Stage
@@ -34,9 +33,8 @@ import zio.{Clock, RIO, Scope, Task, ZIO, ZIOAppDefault, ZLayer}
 import backend.Configuration
 import backend.main.LightingLive
 import backend.network.NetworkLive
-import model.{Light, MacAddress}
 import service.Lighting
-import ui.LightView
+import ui.{LightView, LightingView}
 
 /**
  * The entry point for the desktop application.
@@ -72,73 +70,66 @@ object Main extends ZIOAppDefault:
       catch case NonFatal(thrown) => callback(ZIO.fail(thrown))
 
   /**
-   * Shows the main window, keeping its list of lights in sync with the lighting service until the window is closed.
+   * Shows the main window, keeping its tree of lights in sync with the lighting service until the window is closed.
+   *
+   * The tree is built on the JavaFX thread before the subscription starts, and only updated on that thread, so no
+   * event is missed. Building it on any other thread can deadlock with JavaFX's own class initialization.
    *
    * @param lighting The lighting service to show the lights of.
    */
   private def userInterface(lighting: Lighting): RIO[Scope, Unit] =
-    val lights = ObservableBuffer.empty[Light]
     for
+      tree <- onJavaFx(LightingView())
       events <- lighting.subscribe
-      _ <- events.foreach((light, _) => ZIO.succeed(Platform.runLater(show(lights, light)))).forkScoped
-      _ <- window(lights)
+      _ <- events.foreach((light, _) => ZIO.succeed(Platform.runLater(tree.update(light)))).forkScoped
+      _ <- window(tree)
     yield ()
 
   /**
-   * Applies a light event to the list of lights on the JavaFX thread. A light with neither status nor info has been
-   * forgotten by the lighting service and is removed; any other light is inserted or replaced in MAC address order.
+   * Evaluates an expression on the JavaFX thread.
    *
-   * @param lights The list of lights to update.
-   * @param light  The light from the event.
+   * @tparam A The type of the result.
+   * @param f The expression to evaluate.
+   * @return The result of the expression.
    */
-  private def show(lights: ObservableBuffer[Light], light: Light): Unit =
-    val index = lights.indexWhere(_.macAddress == light.macAddress)
-    if light.status.isEmpty && light.info.isEmpty then
-      if index >= 0 then lights.remove(index)
-    else if index >= 0 then lights(index) = light
-    else
-      val after = lights.indexWhere(Ordering[Light].gt(_, light))
-      lights.insert(if after >= 0 then after else lights.size, light)
+  private def onJavaFx[A](f: => A): Task[A] =
+    ZIO.async: callback =>
+      Platform.runLater:
+        try
+          val result = f
+          callback(ZIO.succeed(result))
+        catch case NonFatal(thrown) => callback(ZIO.fail(thrown))
 
   /**
    * Shows the main window on the JavaFX thread, completing when it is closed.
    *
-   * @param lights The list of lights to show.
+   * @param tree The tree of lights to show.
    */
-  private def window(lights: ObservableBuffer[Light]): Task[Unit] =
+  private def window(tree: LightingView): Task[Unit] =
     ZIO.async: callback =>
       Platform.runLater:
         try
-          val stage = mainWindow(lights)
+          val stage = mainWindow(tree)
           stage.onHidden = _ => callback(ZIO.unit)
           stage.show()
         catch case NonFatal(thrown) => callback(ZIO.fail(thrown))
 
   /**
-   * Builds the main window, which shows the lights on the left and the details of the selected light on the right.
+   * Builds the main window, which shows the tree of lights on the left and the details of the selected light on the
+   * right.
    *
-   * At most one light can be selected, and pressing escape clears the selection. Lights are replaced in the list as they change, which can disturb the
-   * selection, so the selected light is remembered by MAC address before each change and selected again after it.
+   * At most one item can be selected, and pressing escape clears the selection. The details show the selected light,
+   * or a placeholder if nothing, a room or a group is selected. The tree keeps its selection as lights move within it.
    *
-   * @param lights The list of lights to show.
+   * @param tree The tree of lights to show.
    */
-  private def mainWindow(lights: ObservableBuffer[Light]): Stage =
-    var remembered = Option.empty[MacAddress]
-    lights.onChange((_, _) => remembered = Option(lightList.selectionModel().getSelectedItem).map(_.macAddress))
-
-    lazy val lightList: ListView[Light] = new ListView[Light](lights):
-      prefWidth = 250
-      cellFactory = (cell, light) => cell.text = light.macAddress
-      selectionModel().selectionMode = SelectionMode.Single
-      onKeyPressed = event => if event.code == KeyCode.Escape then selectionModel().clearSelection()
+  private def mainWindow(tree: LightingView): Stage =
+    tree.prefWidth = 250
+    tree.selectionModel().selectionMode = SelectionMode.Single
+    tree.onKeyPressed = event => if event.code == KeyCode.Escape then tree.selectionModel().clearSelection()
 
     val details = new LightView
-    lightList.selectionModel().selectedItem.onChange((_, _, selected) => details.light.value = Option(selected))
-    lights.onChange: (_, _) =>
-      val selection = lightList.selectionModel()
-      remembered.map(macAddress => lights.indexWhere(_.macAddress == macAddress)).filter(_ >= 0).foreach: index =>
-        if selection.getSelectedIndex != index then selection.clearAndSelect(index)
-      details.light.value = Option(selection.getSelectedItem)
+    tree.selectedLight.onChange((_, _, selected) => details.light.value = selected)
 
     new Stage:
       title = "WiZ Lights"
@@ -146,5 +137,5 @@ object Main extends ZIOAppDefault:
       height = 768
       scene = new Scene:
         root = new BorderPane:
-          left = lightList
+          left = tree
           center = details
