@@ -111,9 +111,6 @@ class LightView(initial: Option[Light] = None, initialName: Option[String] = Non
       minHeight = 4 + level * 4
       maxHeight = 4 + level * 4
 
-  /** The name of the signal strength. */
-  private val signalName = styled("field-value")
-
   /** The MAC address of the light. */
   private val macAddress = styled("field-value")
 
@@ -170,18 +167,26 @@ class LightView(initial: Option[Light] = None, initialName: Option[String] = Non
             hgrow = Priority.Always
             children = Seq(title, subtitle)
           ,
-          badge
+          new VBox:
+            alignment = Pos.Center
+            padding = Insets(6, 0, 6, 0)
+            children = Seq(
+              badge,
+              new Region:
+                minHeight = 10
+                vgrow = Priority.Always
+              ,
+              new HBox:
+                spacing = 2
+                alignment = Pos.BottomCenter
+                children = signalBars
+            )
         )
       ,
       card("Status", statusNodes*),
       card("Device",
         row("IP address", ipAddress),
         row("MAC address", macAddress),
-        row("Signal", side(new HBox:
-          spacing = 2
-          alignment = Pos.BottomLeft
-          children = signalBars
-        , signalName)),
         row("Module", module),
         row("Firmware", firmware),
         row("Device type", deviceType),
@@ -281,7 +286,7 @@ class LightView(initial: Option[Light] = None, initialName: Option[String] = Non
     sceneKind.styleClass = Seq("pill", if scene.isStatic then "pill-static" else "pill-dynamic")
 
   /**
-   * Updates the signal row to show a signal strength.
+   * Updates the signal bars to show a signal strength.
    *
    * @param signal The signal strength, if known.
    */
@@ -293,7 +298,6 @@ class LightView(initial: Option[Light] = None, initialName: Option[String] = Non
     val lit = signal.fold("signal-off")(signal => s"signal-${signal.toString.toLowerCase}")
     signalBars.zipWithIndex.foreach: (bar, index) =>
       bar.styleClass = Seq("signal-bar", if index < strength then lit else "signal-off")
-    showField(signalName, signal)
 
   /**
    * Updates a device field to show a value, or that the value is unknown.
