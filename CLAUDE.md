@@ -2,6 +2,10 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## IMPORTANT
+
+- **Never use `zio.Unsafe`** (including `Unsafe.unsafe` and `runtime.unsafe.*`). If you think you have to, stop and ask the user before writing any code that uses it.
+
 ## Project
 
 Scala 3 infrastructure for controlling WiZ Connected smart lights over their local UDP JSON-RPC protocol. Built with

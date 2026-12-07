@@ -36,6 +36,7 @@ import zio.{Clock, RIO, Scope, Task, UIO, URIO, ZIO, ZIOAppDefault, ZLayer}
 import backend.Configuration
 import backend.main.LightingLive
 import backend.network.NetworkLive
+import model.{MacAddress, Update}
 import service.Lighting
 import ui.{LightView, LightingView}
 
@@ -43,6 +44,9 @@ import ui.{LightView, LightingView}
  * The entry point for the desktop application.
  */
 object Main extends ZIOAppDefault:
+
+  /** The changes the user has made to lights that are waiting to be sent to the lighting service, oldest first. */
+  private val changes = LinkedBlockingQueue[(MacAddress, Update)]()
 
   /* Start the lighting service and the JavaFX platform, then run until the user interface closes. */
   override def run: Task[Unit] =
@@ -77,7 +81,8 @@ object Main extends ZIOAppDefault:
    *
    * The settings, which hold the names the user has given to items, are loaded before the tree is built and saved in
    * the background as they change. The tree is built on the JavaFX thread before the subscription starts, and only
-   * updated on that thread, so no event is missed. Building it on any other thread can deadlock with JavaFX's own class initialization.
+   * updated on that thread, so no event is missed. Changes the user makes to lights are sent to the lighting service
+   * by a background fiber, in the order they were made. Building it on any other thread can deadlock with JavaFX's own class initialization.
    *
    * @param lighting The lighting service to show the lights of.
    */
@@ -89,6 +94,7 @@ object Main extends ZIOAppDefault:
       tree <- onJavaFx(LightingView(initial, rename))
       events <- lighting.subscribe
       _ <- events.foreach((light, _) => ZIO.succeed(Platform.runLater(tree.update(light)))).forkScoped
+      _ <- updater(lighting).forkScoped
       _ <- window(tree)
     yield ()
 
@@ -119,6 +125,17 @@ object Main extends ZIOAppDefault:
     yield (key, name) =>
       queue.add(key -> name)
       ()
+
+  /**
+   * Sends each change queued by [[onChanges]] to the lighting service, waiting for the next one when none are queued.
+   *
+   * @param lighting The lighting service to send changes to.
+   * @return An effect that sends changes until it is interrupted.
+   */
+  private def updater(lighting: Lighting): UIO[Nothing] =
+    ZIO.attemptBlockingInterrupt(changes.take()).orDie
+      .flatMap((macAddress, update) => lighting.update(macAddress, update))
+      .forever
 
   /**
    * Evaluates an expression on the JavaFX thread.
@@ -164,7 +181,7 @@ object Main extends ZIOAppDefault:
     tree.onKeyPressed = event =>
       if event.code == KeyCode.Escape && tree.delegate.getEditingItem == null then tree.selectionModel().clearSelection()
 
-    val details = new LightView
+    val details = new LightView(onChanges)
     tree.selectedName.onChange((_, _, selected) => details.name.value = selected)
     tree.selectedLight.onChange((_, _, selected) => details.light.value = selected)
 
@@ -176,3 +193,17 @@ object Main extends ZIOAppDefault:
         root = new BorderPane:
           left = tree
           center = details
+
+  /**
+   * Queues a change the user made to a light, to be sent to the lighting service without waiting for it.
+   *
+   * This is called on the JavaFX thread, so it never runs an effect or waits on one. It only adds the change to a
+   * queue, which a fiber started by [[userInterface]] drains into [[Lighting.update]]. The outcome is not reported
+   * back: the lighting service logs any failure, and the change shows up in the tree and the details once the service
+   * reports it. Changes queued after the user interface closes are never sent.
+   *
+   * @param macAddress The MAC address of the light to change.
+   * @param update     The change to make.
+   */
+  private def onChanges(macAddress: MacAddress, update: Update): Unit =
+    changes.add(macAddress -> update)

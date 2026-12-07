@@ -20,31 +20,36 @@ package ui
 import scalafx.beans.property.ObjectProperty
 import scalafx.geometry.{Insets, Pos}
 import scalafx.scene.Node
-import scalafx.scene.control.{Label, ProgressBar, ScrollPane}
+import scalafx.scene.control.{Label, ProgressBar, ScrollPane, Tab, TabPane}
 import scalafx.scene.effect.DropShadow
 import scalafx.scene.layout.{HBox, Priority, Region, StackPane, VBox}
 import scalafx.scene.paint.{Color as Paint, CycleMethod, LinearGradient, Stop}
 import scalafx.scene.shape.Circle
 
-import model.{Brightness, Color, Light, Scene, Signal, Speed, Status, Temperature}
+import model.{Brightness, Color, Light, MacAddress, Scene, Signal, Speed, Status, Temperature, Update}
 
 /**
  * A view that displays all the information about a light.
  *
  * The view's nodes are built once. The light being shown is held in the [[light]] property and its name in the
  * [[name]] property. Either can be set directly or bound to another property, and the nodes are updated in place
- * whenever they change. A named light is titled with its name, with its IP address followed by its MAC address
- * below. Otherwise it is titled with its MAC address. The MAC address is also always listed with the device fields.
+ * whenever they change. A named light is titled with its name, otherwise with its MAC address. Below the title card,
+ * the light's status and its device fields are shown on separate tabs.
  *
- * @param initial     The light to show initially, if any.
- * @param initialName The name of the light to show initially, if it has one.
+ * @param changes      The function to call when this view is changed by the user.
+ * @param initialName  The name of the light to show initially, if it has one.
+ * @param initialLight The light to show initially, if any.
  */
-class LightView(initial: Option[Light] = None, initialName: Option[String] = None) extends ScrollPane:
+class LightView(
+  changes: (MacAddress, Update) => Unit,
+  initialName: Option[String] = None,
+  initialLight: Option[Light] = None
+) extends ScrollPane:
 
   import LightView.*
 
   /** The light this view shows, or none to show a placeholder. */
-  val light: ObjectProperty[Option[Light]] = ObjectProperty(this, "light", initial)
+  val light: ObjectProperty[Option[Light]] = ObjectProperty(this, "light", initialLight)
 
   /** The name the user gave the light this view shows, or none if it has no name. */
   val name: ObjectProperty[Option[String]] = ObjectProperty(this, "name", initialName)
@@ -60,9 +65,6 @@ class LightView(initial: Option[Light] = None, initialName: Option[String] = Non
 
   /** The name of the light, or its MAC address if it has no name. */
   private val title = styled("title")
-
-  /** The IP address of the light, followed by its MAC address if it has a name. */
-  private val subtitle = styled("subtitle")
 
   /** Whether the light is on, off or unreachable. */
   private val badge = styled("badge")
@@ -115,7 +117,7 @@ class LightView(initial: Option[Light] = None, initialName: Option[String] = Non
   private val macAddress = styled("field-value")
 
   /** The device fields, each of which shows a value or that it is unknown. */
-  private val ipAddress, module, firmware, deviceType, home, room, group = styled("field-missing")
+  private val ipAddress, module, firmware, deviceType = styled("field-missing")
 
   /** The row that shows the mode of a light that is on. */
   private val modeRow = row("Mode", mode)
@@ -135,7 +137,7 @@ class LightView(initial: Option[Light] = None, initialName: Option[String] = Non
   /** The row that shows the brightness of a light that is on. */
   private val brightnessRow = row("Brightness", brightness)
 
-  /** Every node of the status card that is shown or hidden depending on the light's mode. */
+  /** Every node of the status tab that is shown or hidden depending on the light's mode. */
   private val statusNodes = Seq(note, modeRow, temperatureRow, colorRow, sceneRow, speedRow, brightnessRow)
 
   /** The prompt shown when there is no light. */
@@ -162,10 +164,10 @@ class LightView(initial: Option[Light] = None, initialName: Option[String] = Non
             minHeight = 72
             children = Seq(swatch)
           ,
-          new VBox:
-            spacing = 4
+          new StackPane:
+            alignment = Pos.CenterLeft
             hgrow = Priority.Always
-            children = Seq(title, subtitle)
+            children = Seq(title)
           ,
           new VBox:
             alignment = Pos.Center
@@ -183,16 +185,18 @@ class LightView(initial: Option[Light] = None, initialName: Option[String] = Non
             )
         )
       ,
-      card("Status", statusNodes*),
-      card("Device",
-        row("IP address", ipAddress),
-        row("MAC address", macAddress),
-        row("Module", module),
-        row("Firmware", firmware),
-        row("Device type", deviceType),
-        row("Home", home),
-        row("Room", room),
-        row("Group", group))
+      new TabPane:
+        tabClosingPolicy = TabPane.TabClosingPolicy.Unavailable
+        styleClass += "card"
+        tabs = Seq(
+          tab("Status", statusNodes*),
+          tab("Device",
+            row("IP address", ipAddress),
+            row("MAC address", macAddress),
+            row("Module", module),
+            row("Firmware", firmware),
+            row("Device type", deviceType))
+        )
     )
 
   fitToWidth = true
@@ -203,7 +207,7 @@ class LightView(initial: Option[Light] = None, initialName: Option[String] = Non
     children = Seq(placeholder, details)
   light.onChange((_, _, current) => show(current))
   name.onChange((_, _, _) => show(light.value))
-  show(initial)
+  show(initialLight)
 
   /**
    * Updates this view to show a light.
@@ -215,9 +219,7 @@ class LightView(initial: Option[Light] = None, initialName: Option[String] = Non
     details.visible = current.isDefined
     current.foreach: shown =>
       val mac = shown.macAddress.toUpperCase.grouped(2).mkString(":")
-      val address = shown.ipAddress.fold("No known address")(address => address)
       title.text = name.value.getOrElse(mac)
-      subtitle.text = name.value.fold(address)(_ => s"$address  ·  $mac")
       macAddress.text = mac
       showStatus(shown.status)
       showSignal(shown.signal)
@@ -225,12 +227,9 @@ class LightView(initial: Option[Light] = None, initialName: Option[String] = Non
       showField(module, shown.module)
       showField(firmware, shown.firmware)
       showField(deviceType, shown.device)
-      showField(home, shown.home)
-      showField(room, shown.room)
-      showField(group, shown.group)
 
   /**
-   * Updates the badge, the swatch and the status card to show the status of a light.
+   * Updates the badge, the swatch and the status tab to show the status of a light.
    *
    * @param status The status of the light, if known.
    */
@@ -310,7 +309,7 @@ class LightView(initial: Option[Light] = None, initialName: Option[String] = Non
     field.styleClass = Seq(if value.isDefined then "field-value" else "field-missing")
 
   /**
-   * Shows only the specified nodes of the status card.
+   * Shows only the specified nodes of the status tab.
    *
    * @param shown The nodes to show.
    */
@@ -382,20 +381,19 @@ object LightView:
       styleClass += styleName
 
   /**
-   * Creates a titled card.
+   * Creates a tab that lists rows.
    *
-   * @param heading The heading of the card.
-   * @param rows    The rows of the card.
-   * @return The titled card.
+   * @param heading The heading of the tab.
+   * @param rows    The rows of the tab.
+   * @return The tab.
    */
-  private def card(heading: String, rows: Node*): VBox =
-    new VBox:
-      spacing = 12
-      styleClass += "card"
-      children = styled("card-title", heading.toUpperCase) +: new VBox:
+  private def tab(heading: String, rows: Node*): Tab =
+    new Tab:
+      text = heading
+      content = new VBox:
         spacing = 10
+        styleClass += "tab-body"
         children = rows
-      +: Nil
 
   /**
    * Creates a row that labels a value, which is removed from the layout while it is hidden.
