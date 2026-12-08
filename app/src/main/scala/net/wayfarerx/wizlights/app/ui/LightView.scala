@@ -143,6 +143,9 @@ class LightView(
   /** The headers of the mode tabs, which select the body shown below them. */
   private val modeTabs = TabBar(whiteTab, colorTab, staticTab, dynamicTab)
 
+  /** The mode tab that shows the status last shown, or none if the light wasn't on. */
+  private var statusTab: Option[TabBar.Tab] = None
+
   /** The mode tabs that show the white light, color or scene of a light that is on. */
   private val modes = new VBox:
     spacing = Gutter
@@ -267,7 +270,10 @@ class LightView(
    * The temperature, the speed of a dynamic scene and the color editor show the light's values, if it has them. A
    * meter whose value the light doesn't have is cleared, while the color editor shows plain white when switching to a
    * light that doesn't have a custom color. The scene button of the light's scene, if it has one, appears pressed.
-   * When switching to a light that is on, the mode tab that shows its status is selected.
+   * The mode tab that shows the status is selected when switching to a light that is on, and when the light's mode
+   * changes, such as from white light to a scene or after it is switched on. Otherwise the selected tab is left alone,
+   * so an update that only changes the brightness or a value within the same mode doesn't move the user off a tab
+   * they chose.
    *
    * @param status   The status of the light, if known.
    * @param switched Whether this view has switched to a different light, rather than updated the same one.
@@ -285,9 +291,11 @@ class LightView(
     status match
       case None =>
         note.text = "This light is not responding, so its status is unknown."
+        statusTab = None
         display(note)
       case Some(Status.Disabled) =>
         note.text = "This light is switched off."
+        statusTab = None
         display(note)
       case Some(enabled: Status.Enabled) =>
         brightness.show(fraction(enabled.brightness, Brightness.Dimmest, Brightness.Brightest), enabled.brightness.toString, "%")
@@ -308,7 +316,8 @@ class LightView(
             (dynamicTab, Some(scene))
         sceneButtons.foreach: (scene, button) =>
           button.styleClass = "scene-button" +: Option.when(active.contains(scene))("scene-button-active").toSeq
-        if switched then modeTabs.select(tab)
+        if switched || !statusTab.contains(tab) then modeTabs.select(tab)
+        statusTab = Some(tab)
         display(brightnessRow, modes)
 
   /**
