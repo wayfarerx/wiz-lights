@@ -18,6 +18,7 @@ package net.wayfarerx.wizlights
 package app
 package main
 
+import scala.collection.immutable.ListMap
 import scala.util.control.NonFatal
 
 import scalafx.Includes.*
@@ -27,11 +28,12 @@ import scalafx.scene.control.SelectionMode
 import scalafx.scene.input.KeyCode
 import scalafx.scene.layout.BorderPane
 import scalafx.stage.Stage
-import zio.{Clock, RIO, Scope, Task, ZIO, ZIOAppDefault, ZLayer}
+import zio.{Clock, Queue, RIO, Ref, Scope, Task, URIO, ZIO, ZIOAppDefault, ZLayer}
+import zio.stream.UStream
 import backend.Configuration
 import backend.main.LightingLive
 import backend.network.NetworkLive
-import model.{MacAddress, Update}
+import model.{Light, MacAddress, Update}
 import service.Lighting
 import ui.{LightView, LightingView}
 
@@ -92,8 +94,34 @@ object Main extends ZIOAppDefault:
       changes <- Inbox.make[(MacAddress, Update)]((macAddress, update) => lighting.update(macAddress, update))
       tree <- onJavaFx(LightingView(initial, (key, name) => renames.offer(key -> name)))
       events <- lighting.subscribe
-      _ <- events.foreach((light, _) => ZIO.succeed(Platform.runLater(tree.update(light)))).forkScoped
+      _ <- show(events.map(_._1), tree)
       _ <- window(tree, (macAddress, update) => changes.offer(macAddress -> update))
+    yield ()
+
+  /**
+   * Starts applying lights to the tree on the JavaFX thread, in fibers that run while the scope is open.
+   *
+   * Lights wait in a map, by MAC address, until the JavaFX thread is free to apply them. One fiber adds each light to
+   * the map, replacing any older version of it, and another applies the whole map in one JavaFX task and waits for it
+   * to finish before applying the next. So a burst of lights costs the JavaFX thread one task and one update per light,
+   * rather than one task per light, and none waits any longer than it takes to apply the batch before it. A batch
+   * that fails is logged, and the lights after it are still applied.
+   *
+   * @param lights The lights to apply, oldest first.
+   * @param tree   The tree to apply them to.
+   */
+  private def show(lights: UStream[Light], tree: LightingView): URIO[Scope, Unit] =
+    for
+      pending <- Ref.make(ListMap.empty[MacAddress, Light])
+      ready <- Queue.sliding[Unit](1)
+      _ <- lights
+        .foreach(light => pending.update(_.updated(light.macAddress, light)) *> ready.offer(()))
+        .forkScoped
+      _ <- (ready.take *> pending.getAndSet(ListMap.empty))
+        .flatMap(batch => onJavaFx(batch.values.foreach(tree.update)).when(batch.nonEmpty))
+        .catchAllCause(ZIO.logErrorCause("Unable to show lights.", _))
+        .forever
+        .forkScoped
     yield ()
 
   /**

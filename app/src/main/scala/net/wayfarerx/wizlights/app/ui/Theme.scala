@@ -17,6 +17,9 @@ package net.wayfarerx.wizlights
 package app
 package ui
 
+import scala.jdk.CollectionConverters.*
+
+import scalafx.scene.Node
 import scalafx.scene.control.Label
 import scalafx.scene.paint.Color as Paint
 
@@ -61,6 +64,19 @@ private[ui] object Theme:
   def styled(styleName: String, text: String = ""): Label =
     new Label(text):
       styleClass += styleName
+
+  /**
+   * Replaces the style classes of a node, but only if they differ from the ones it has.
+   *
+   * Changing a node's style classes makes JavaFX restyle it and everything inside it, even when the new classes are
+   * the same as the old ones, so views call this rather than assigning classes on every update.
+   *
+   * @param node    The node to restyle.
+   * @param classes The style classes the node should have.
+   */
+  def restyle(node: Node, classes: String*): Unit =
+    val current = node.delegate.getStyleClass
+    if !(current.asScala == classes) then current.setAll(classes*)
 
   /**
    * Formats a MAC address for display: upper case, with its bytes separated by colons.

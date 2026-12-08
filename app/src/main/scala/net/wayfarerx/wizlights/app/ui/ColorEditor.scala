@@ -22,7 +22,7 @@ import scalafx.scene.control.{Label, Slider}
 import scalafx.scene.image.{ImageView, WritableImage}
 import scalafx.scene.layout.{HBox, Priority, Region, StackPane, VBox}
 import scalafx.scene.paint.Color as Paint
-import scalafx.scene.shape.Circle
+import scalafx.scene.shape.{Circle, Rectangle}
 
 import model.Color
 
@@ -73,10 +73,15 @@ final class ColorEditor extends HBox:
     onMousePressed = event => pick(event.getX - MarkerReach, event.getY - MarkerReach)
     onMouseDragged = event => pick(event.getX - MarkerReach, event.getY - MarkerReach)
 
-  /** The preview of the mixed color, including its white channels. */
-  private val preview = new Region:
-    minWidth = 36
-    minHeight = 36
+  /**
+   * The preview of the mixed color, including its white channels. It is a shape, so its fill can be set directly
+   * rather than through an inline style that has to be parsed on every change.
+   */
+  private val preview = new Rectangle:
+    width = 36
+    height = 36
+    arcWidth = 16
+    arcHeight = 16
     styleClass += "color-preview"
 
   /** The hex code of the red, green and blue channels. */
@@ -109,7 +114,10 @@ final class ColorEditor extends HBox:
             values(index)
           )
   )
-  sliders.foreach(_.value.onChange((_, _, _) => refresh()))
+  /** Whether several sliders are being moved at once, during which they don't each refresh the editor. */
+  private var moving = false
+
+  sliders.foreach(_.value.onChange((_, _, _) => if !moving then refresh()))
   refresh()
 
   /**
@@ -125,12 +133,15 @@ final class ColorEditor extends HBox:
     set(Seq(MaxChannel, MaxChannel, MaxChannel, 0, 0))
 
   /**
-   * Moves the sliders to channel values, starting with the first slider.
+   * Moves the sliders to channel values, starting with the first slider, then refreshes the editor once.
    *
    * @param channels The values of the channels, in the order of [[Channels]]. Missing channels are left alone.
    */
   private def set(channels: Seq[Double]): Unit =
-    channels.zip(sliders).foreach((channel, slider) => slider.value = channel)
+    moving = true
+    try channels.zip(sliders).foreach((channel, slider) => slider.value = channel)
+    finally moving = false
+    refresh()
 
   /**
    * Sets the red, green and blue channels to the color at a point on the wheel, which is clamped to the wheel's edge.
@@ -149,7 +160,7 @@ final class ColorEditor extends HBox:
     val channels = sliders.map(_.value.value.round.toInt)
     values.zip(channels).foreach((label, value) => label.text = value.toString)
     val Seq(red, green, blue, cool, warm) = channels: @unchecked
-    preview.style = s"-fx-background-color: ${Theme.css(Theme.blend(red, green, blue, cool, warm))};"
+    preview.fill = Theme.blend(red, green, blue, cool, warm)
     hex.text = f"#$red%02X$green%02X$blue%02X"
     val color = Paint.rgb(red, green, blue)
     marker.fill = color

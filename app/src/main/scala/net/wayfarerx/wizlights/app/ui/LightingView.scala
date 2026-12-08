@@ -128,11 +128,18 @@ class LightingView private (
       restore(remembered)
     refreshSelected()
 
-  /** Updates [[selectedLight]] and [[selectedName]] to match the selected item. */
+  /**
+   * Updates [[selectedLight]] and [[selectedName]] to match the selected item.
+   *
+   * Each is only set when its value changes, so a heartbeat that reports the same light again doesn't make the views
+   * bound to them update.
+   */
   private def refreshSelected(): Unit =
     val item = Option(selectionModel().getSelectedItem).flatMap(nodes.get).collect { case node: LightNode => node }
-    selectedNaming.value = item.flatMap(node => names.get(node.key))
-    selected.value = item.map(_.light)
+    val name = item.flatMap(node => names.get(node.key))
+    if selectedNaming.value != name then selectedNaming.value = name
+    val light = item.map(_.light)
+    if selected.value != light then selected.value = light
 
   /**
    * Labels a new node and remembers it by its tree item.

@@ -68,7 +68,7 @@ final class DeviceView(initialLight: Option[Light] = None) extends GridPane:
     case ((name, field), index) =>
       add(Theme.styled("field-label", name), 0, index)
       add(field, 1, index)
-  light.onChange((_, _, current) => show(current))
+  light.onChange((_, previous, current) => if previous != current then show(current))
   show(initialLight)
 
   /**
@@ -91,7 +91,7 @@ final class DeviceView(initialLight: Option[Light] = None) extends GridPane:
    */
   private def showField(field: Label, value: Option[Any]): Unit =
     field.text = value.fold("Unknown")(_.toString)
-    field.styleClass = Seq(if value.isDefined then "field-value" else "field-missing")
+    Theme.restyle(field, if value.isDefined then "field-value" else "field-missing")
 
 /**
  * Definitions associated with device views.

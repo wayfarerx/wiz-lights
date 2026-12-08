@@ -150,10 +150,10 @@
     -fx-effect: dropshadow(gaussian, rgba(16, 24, 40, 0.35), 2, 0, 0, 0);
 }
 
+/*noinspection CssUnknownProperty*/
 .light-view .color-preview {
-    -fx-background-radius: 8;
-    -fx-border-color: rgba(0, 0, 0, 0.12);
-    -fx-border-radius: 8;
+    -fx-stroke: rgba(0, 0, 0, 0.12);
+    -fx-stroke-width: 1;
 }
 
 /* The marker is filled with the picked color in code. Its white ring and dark halo keep it visible on any hue. */

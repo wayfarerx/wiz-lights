@@ -236,8 +236,9 @@ class LightView(
   content = new StackPane:
     alignment = Pos.TopCenter
     children = Seq(placeholder, details)
-  light.onChange((_, previous, current) => show(current, previous.map(_.macAddress) != current.map(_.macAddress)))
-  name.onChange((_, _, _) => show(light.value, switched = false))
+  light.onChange: (_, previous, current) =>
+    if previous != current then show(current, previous.map(_.macAddress) != current.map(_.macAddress))
+  name.onChange((_, previous, current) => if previous != current then show(light.value, switched = false))
   show(initialLight, switched = true)
 
   /**
@@ -280,14 +281,16 @@ class LightView(
    */
   private def showStatus(status: Option[Status], switched: Boolean): Unit =
     val on = status.exists(_.isInstanceOf[Status.Enabled])
-    swatch.fill = fill(status)
-    glow.color = shine(status)
+    val paint = fill(status)
+    if swatch.fill.value != paint.delegate then swatch.fill = paint
+    val color = shine(status)
+    if glow.color.value != color.delegate then glow.color = color
     swatch.effect.value = if on then glow.delegate else null
-    swatch.styleClass = "swatch" +: Option.when(status.isEmpty)("swatch-unknown").toSeq
+    Theme.restyle(swatch, "swatch" +: Option.when(status.isEmpty)("swatch-unknown").toSeq*)
     badge.visible = status.isEmpty
     toggle.visible = status.isDefined
     toggle.alignment = if on then Pos.CenterRight else Pos.CenterLeft
-    toggle.styleClass = Seq("toggle", if on then "toggle-on" else "toggle-off")
+    Theme.restyle(toggle, "toggle", if on then "toggle-on" else "toggle-off")
     status match
       case None =>
         note.text = "This light is not responding, so its status is unknown."
@@ -315,7 +318,7 @@ class LightView(
             speed.show(fraction(sceneSpeed, Speed.Slowest, Speed.Fastest), sceneSpeed.toString)
             (dynamicTab, Some(scene))
         sceneButtons.foreach: (scene, button) =>
-          button.styleClass = "scene-button" +: Option.when(active.contains(scene))("scene-button-active").toSeq
+          Theme.restyle(button, "scene-button" +: Option.when(active.contains(scene))("scene-button-active").toSeq*)
         if switched || !statusTab.contains(tab) then modeTabs.select(tab)
         statusTab = Some(tab)
         display(brightnessRow, modes)
@@ -332,7 +335,7 @@ class LightView(
       case Signal.Poor => 1
     val lit = signal.fold("signal-off")(signal => s"signal-${signal.toString.toLowerCase}")
     signalBars.zipWithIndex.foreach: (bar, index) =>
-      bar.styleClass = Seq("signal-bar", if index < strength then lit else "signal-off")
+      Theme.restyle(bar, "signal-bar", if index < strength then lit else "signal-off")
 
   /**
    * Shows only the specified nodes of the status.
@@ -703,6 +706,7 @@ object LightView:
             val fill: String =
               Option.when(colors.nonEmpty)(s" -fx-background-color: ${iconFill(colors)};").getOrElse("")
             style = s"-fx-shape: \"$path\";$fill"
+            cache = true
             styleClass += "scene-icon"
           ,
           space(IconGap),
