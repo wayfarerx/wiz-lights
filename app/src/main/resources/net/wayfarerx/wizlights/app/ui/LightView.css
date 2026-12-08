@@ -107,6 +107,12 @@
     -fx-stroke-dash-array: 6 5;
 }
 
+.light-view .group-heading {
+    -fx-font-size: 12px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -wl-muted;
+}
+
 .light-view .scene-button {
     -fx-background-color: -wl-surface;
     -fx-background-radius: 8;

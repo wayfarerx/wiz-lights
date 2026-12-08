@@ -121,14 +121,9 @@ class LightView(
   /** The row that shows the brightness of a light that is on. */
   private val brightnessRow = row("Brightness", brightness)
 
-  /** The buttons that show the static scenes, in the order they are defined. */
-  private val staticButtons = Scene.Static.values.toSeq.map(scene => scene -> sceneButton(scene))
-
-  /** The buttons that show the dynamic scenes, in the order they are defined. */
-  private val dynamicButtons = Scene.Dynamic.values.toSeq.map(scene => scene -> sceneButton(scene))
-
   /** Every scene button, by the scene it shows. */
-  private val sceneButtons: Map[Scene, Button] = (staticButtons ++ dynamicButtons).toMap
+  private val sceneButtons: Map[Scene, Button] =
+    (Scene.Static.values.toSeq ++ Scene.Dynamic.values).map(scene => scene -> sceneButton(scene)).toMap
 
   /** The editor that shows a custom color. */
   private val colorEditor = ColorEditor()
@@ -159,8 +154,9 @@ class LightView(
         children = Seq(
           TabBar.body(whiteTab, temperatureRow),
           TabBar.body(colorTab, colorEditor),
-          TabBar.body(staticTab, sceneGrid(staticButtons.map(_._2))),
-          TabBar.body(dynamicTab, column(speedRow, sceneGrid(dynamicButtons.map(_._2))))
+          TabBar.body(staticTab,
+            column(StaticGroups.map((heading, scenes) => sceneGroup(heading, scenes.map(sceneButtons)))*)),
+          TabBar.body(dynamicTab, column(speedRow, sceneGrid(Scene.Dynamic.values.toSeq.map(sceneButtons))))
         )
     )
 
@@ -350,6 +346,22 @@ object LightView:
     Using.resource(Source.fromURL(getClass.getResource("material-symbols-light--lightbulb-2.svg"), "UTF-8")): source =>
       """\sd="([^"]+)"""".r.findFirstMatchIn(source.mkString).fold("")(_.group(1))
 
+  /**
+   * The static scenes in the groups they are shown in, each with its heading. Any static scene that isn't listed is
+   * shown in a final "Other" group, so none is ever left out.
+   */
+  private val StaticGroups: Seq[(String, Seq[Scene.Static])] =
+    import Scene.Static.*
+    val listed = Seq(
+      "White" -> Seq(WarmWhite, Daylight, CoolWhite),
+      "Functional" -> Seq(NightLight, Cozy, TrueColors, Relax, Focus, TVTime, PlantGrowth)
+    )
+    val others = values.toSeq.filterNot(listed.flatMap(_._2).contains)
+    listed ++ Option.when(others.nonEmpty)("Other" -> others)
+
+  /** The space between the heading of a group of scenes and its buttons, which is less than the gutter between groups. */
+  private val GroupSpacing = Theme.Spacing / 2
+
   /** The color of a light that is reachable but switched off. */
   private val OffColor = Paint.rgb(58, 62, 70)
 
@@ -444,6 +456,18 @@ object LightView:
         value
       )
       HBox.setHgrow(value, Priority.Always)
+
+  /**
+   * Creates a group of scene buttons: a heading above a grid of the buttons.
+   *
+   * @param heading The heading of the group.
+   * @param buttons The scene buttons, in order.
+   * @return The group.
+   */
+  private def sceneGroup(heading: String, buttons: Seq[Button]): VBox =
+    new VBox:
+      spacing = GroupSpacing
+      children = Seq(Theme.styled("group-heading", heading), sceneGrid(buttons))
 
   /**
    * Lays out scene buttons in a grid of equally sized cells that wraps to the available width.
