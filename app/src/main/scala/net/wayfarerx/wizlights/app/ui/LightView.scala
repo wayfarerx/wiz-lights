@@ -350,10 +350,8 @@ object LightView:
   /** The stylesheet that styles light views. */
   private val Stylesheet = getClass.getResource("LightView.css").toExternalForm
 
-  /** The path of the light bulb icon shown on scene buttons, read from its SVG file. */
-  private val LightbulbPath: String =
-    Using.resource(Source.fromURL(getClass.getResource("material-symbols-light--lightbulb-2.svg"), "UTF-8")): source =>
-      """\sd="([^"]+)"""".r.findFirstMatchIn(source.mkString).fold("")(_.group(1))
+  /** The pattern that finds the path data in an icon's SVG file. */
+  private val IconPath = """\sd="([^"]+)"""".r
 
   /**
    * The static scenes in the groups they are shown in, each with its heading. Any static scene that isn't listed is
@@ -494,15 +492,87 @@ object LightView:
       children = buttons
 
   /**
-   * Creates a button that shows a scene with the light bulb icon above its name. It does nothing when pressed.
+   * Returns the name of the Material Symbols Light icon that represents a scene.
+   *
+   * Every scene has its own icon. There is no icon for 10, so the tenth user scene is shown as 0, like the key that
+   * stands for 10 on a number row.
+   *
+   * @param scene The scene to represent.
+   * @return The name of the icon, as used in its file name.
+   */
+  private def iconName(scene: Scene): String = scene match
+    case static: Scene.Static => static match
+      case Scene.Static.Cozy => "weekend"
+      case Scene.Static.WarmWhite => "wb-incandescent"
+      case Scene.Static.Daylight => "wb-sunny"
+      case Scene.Static.CoolWhite => "wb-iridescent"
+      case Scene.Static.NightLight => "nightlight"
+      case Scene.Static.Focus => "center-focus-strong"
+      case Scene.Static.Relax => "self-improvement"
+      case Scene.Static.TrueColors => "palette"
+      case Scene.Static.TVTime => "tv"
+      case Scene.Static.PlantGrowth => "potted-plant"
+      case Scene.Static.White => "lightbulb-2"
+      case Scene.Static.Rhythm => "music-note"
+    case dynamic: Scene.Dynamic => dynamic match
+      case Scene.Dynamic.Ocean => "waves"
+      case Scene.Dynamic.Romance => "favorite"
+      case Scene.Dynamic.Sunset => "wb-twilight"
+      case Scene.Dynamic.Party => "celebration"
+      case Scene.Dynamic.Fireplace => "fireplace"
+      case Scene.Dynamic.Forest => "forest"
+      case Scene.Dynamic.PastelColors => "brush"
+      case Scene.Dynamic.WakeUp => "alarm-on"
+      case Scene.Dynamic.Bedtime => "bed"
+      case Scene.Dynamic.Spring => "local-florist"
+      case Scene.Dynamic.Summer => "beach-access"
+      case Scene.Dynamic.Fall => "eco"
+      case Scene.Dynamic.DeepDive => "scuba-diving"
+      case Scene.Dynamic.Jungle => "emoji-nature"
+      case Scene.Dynamic.Mojito => "local-bar"
+      case Scene.Dynamic.Club => "nightlife"
+      case Scene.Dynamic.Christmas => "featured-seasonal-and-gifts"
+      case Scene.Dynamic.Halloween => "skull"
+      case Scene.Dynamic.Candlelight => "candle"
+      case Scene.Dynamic.GoldenWhite => "brightness-high"
+      case Scene.Dynamic.Pulse => "ecg-heart"
+      case Scene.Dynamic.Steampunk => "manufacturing"
+      case Scene.Dynamic.Diwali => "festival"
+      case Scene.Dynamic.Alarm => "notifications-active"
+      case Scene.Dynamic.SnowySky => "weather-snowy"
+      case Scene.Dynamic.User1 => "counter-1"
+      case Scene.Dynamic.User2 => "counter-2"
+      case Scene.Dynamic.User3 => "counter-3"
+      case Scene.Dynamic.User4 => "counter-4"
+      case Scene.Dynamic.User5 => "counter-5"
+      case Scene.Dynamic.User6 => "counter-6"
+      case Scene.Dynamic.User7 => "counter-7"
+      case Scene.Dynamic.User8 => "counter-8"
+      case Scene.Dynamic.User9 => "counter-9"
+      case Scene.Dynamic.User10 => "counter-0"
+
+  /**
+   * Reads the path of the icon that represents a scene from its SVG file in the `icons` folder.
+   *
+   * @param scene The scene to represent.
+   * @return The path data of the icon.
+   */
+  private def iconPath(scene: Scene): String =
+    val file = s"icons/material-symbols-light--${iconName(scene)}.svg"
+    Using.resource(Source.fromURL(getClass.getResource(file), "UTF-8")): source =>
+      IconPath.findFirstMatchIn(source.mkString).fold("")(_.group(1))
+
+  /**
+   * Creates a button that shows a scene with its icon above its name. It does nothing when pressed.
    *
    * @param scene The scene to show.
    * @return The button.
    */
   private def sceneButton(scene: Scene): Button =
+    val icon = iconPath(scene)
     new Button(scene.name):
       graphic = new SVGPath:
-        content = LightbulbPath
+        content = icon
         styleClass += "scene-icon"
       contentDisplay = ContentDisplay.Top
       wrapText = true
