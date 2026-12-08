@@ -28,7 +28,7 @@ import scalafx.scene.effect.DropShadow
 import scalafx.scene.input.MouseButton
 import scalafx.scene.layout.{HBox, Priority, Region, StackPane, TilePane, VBox}
 import scalafx.scene.paint.{Color as Paint, CycleMethod, LinearGradient, Stop}
-import scalafx.scene.shape.{Circle, SVGPath}
+import scalafx.scene.shape.Circle
 import scalafx.scene.text.TextAlignment
 
 import model.{Brightness, Light, MacAddress, Scene, Signal, Speed, Status, Temperature, Update}
@@ -53,7 +53,7 @@ class LightView(
 ) extends ScrollPane:
 
   import LightView.*
-  import Theme.{Gutter, Spacing, styled}
+  import Theme.{Gutter, styled}
 
   /** The light this view shows, or none to show a placeholder. */
   val light: ObjectProperty[Option[Light]] = ObjectProperty(this, "light", initialLight)
@@ -123,7 +123,7 @@ class LightView(
 
   /** Every scene button, by the scene it shows. */
   private val sceneButtons: Map[Scene, Button] =
-    (Scene.Static.values.toSeq ++ Scene.Dynamic.values).map(scene => scene -> sceneButton(scene)).toMap
+    (Scene.Static.values.toSeq ++ ShownDynamic).map(scene => scene -> sceneButton(scene)).toMap
 
   /** The editor that shows a custom color. */
   private val colorEditor = ColorEditor()
@@ -159,7 +159,7 @@ class LightView(
           TabBar.body(colorTab, colorEditor),
           TabBar.body(staticTab,
             column(StaticGroups.map((heading, scenes) => sceneGroup(heading, scenes.map(sceneButtons)))*)),
-          TabBar.body(dynamicTab, column(speedRow, sceneGrid(Scene.Dynamic.values.toSeq.map(sceneButtons))))
+          TabBar.body(dynamicTab, column(speedRow, sceneGrid(ShownDynamic.map(sceneButtons))))
         )
     )
 
@@ -271,7 +271,7 @@ class LightView(
    * meter whose value the light doesn't have is cleared, while the color editor shows plain white when switching to a
    * light that doesn't have a custom color. The scene button of the light's scene, if it has one, appears pressed.
    * The mode tab that shows the status is selected when switching to a light that is on, and when the light's mode
-   * changes, such as from white light to a scene or after it is switched on. Otherwise the selected tab is left alone,
+   * changes, such as from white light to a scene, or after it is switched on. Otherwise, the selected tab is left alone,
    * so an update that only changes the brightness or a value within the same mode doesn't move the user off a tab
    * they chose.
    *
@@ -366,14 +366,35 @@ object LightView:
     val others = values.toSeq.filterNot(listed.flatMap(_._2).contains)
     listed ++ Option.when(others.nonEmpty)("Other" -> others)
 
-  /** The space between the heading of a group of scenes and its buttons, which is less than the gutter between groups. */
+  /** The space between the heading of a group of scenes and its buttons, less than the gutter between groups. */
   private val GroupSpacing = Theme.Spacing / 2
 
   /** The color of a light that is reachable but switched off. */
   private val OffColor = Paint.rgb(58, 62, 70)
 
-  /** The colors a dynamic scene is drawn with. */
-  private val DynamicColors = List(Paint.web("#ff7eb3"), Paint.web("#7afcff"), Paint.web("#feff9c"))
+  /**
+   * The dynamic scenes that have buttons, in the order they are defined. The user scenes are left out: their colors and
+   * effects are whatever the user set up in the WiZ app, so a button couldn't show what they look like.
+   */
+  private val ShownDynamic: Seq[Scene.Dynamic] =
+    import Scene.Dynamic.*
+    val users = Set(User1, User2, User3, User4, User5, User6, User7, User8, User9, User10)
+    values.toSeq.filterNot(users)
+
+  /** The width and height of the square tile of a scene button. */
+  private val TileSize = 104.0
+
+  /** The space between the edge of a scene button and its contents, at the top and bottom. */
+  private val TileInsetY = 10.0
+
+  /** The space between the edge of a scene button and its contents, at the left and right. */
+  private val TileInsetX = 6.0
+
+  /** The width and height of a scene icon. */
+  private val IconSize = 32.0
+
+  /** The least space between a scene icon and the name below it. */
+  private val IconGap = 10.0
 
   /**
    * A bar that shows a value within its range, followed by a caption, with room above and below it.
@@ -486,16 +507,15 @@ object LightView:
     new TilePane:
       hgap = Theme.Spacing
       vgap = Theme.Spacing
-      prefTileWidth = 92
-      prefTileHeight = 92
+      prefTileWidth = TileSize
+      prefTileHeight = TileSize
       prefColumns = 5
       children = buttons
 
   /**
    * Returns the name of the Material Symbols Light icon that represents a scene.
    *
-   * Every scene has its own icon. There is no icon for 10, so the tenth user scene is shown as 0, like the key that
-   * stands for 10 on a number row.
+   * Every scene that has a button has its own icon. User scenes don't have buttons, so they share the plain bulb.
    *
    * @param scene The scene to represent.
    * @return The name of the icon, as used in its file name.
@@ -540,19 +560,99 @@ object LightView:
       case Scene.Dynamic.Diwali => "festival"
       case Scene.Dynamic.Alarm => "notifications-active"
       case Scene.Dynamic.SnowySky => "weather-snowy"
-      case Scene.Dynamic.User1 => "counter-1"
-      case Scene.Dynamic.User2 => "counter-2"
-      case Scene.Dynamic.User3 => "counter-3"
-      case Scene.Dynamic.User4 => "counter-4"
-      case Scene.Dynamic.User5 => "counter-5"
-      case Scene.Dynamic.User6 => "counter-6"
-      case Scene.Dynamic.User7 => "counter-7"
-      case Scene.Dynamic.User8 => "counter-8"
-      case Scene.Dynamic.User9 => "counter-9"
-      case Scene.Dynamic.User10 => "counter-0"
+      case Scene.Dynamic.User1
+        | Scene.Dynamic.User2
+        | Scene.Dynamic.User3
+        | Scene.Dynamic.User4
+        | Scene.Dynamic.User5
+        | Scene.Dynamic.User6
+        | Scene.Dynamic.User7
+        | Scene.Dynamic.User8
+        | Scene.Dynamic.User9
+        | Scene.Dynamic.User10 => "lightbulb-2"
 
   /**
-   * Reads the path of the icon that represents a scene from its SVG file in the `icons` folder.
+   * Returns the colors a scene shows, as closely as they are known, in the order its icon shows them.
+   *
+   * WiZ doesn't publish the colors of its scenes, so these are approximations. White scenes use the color of their
+   * color temperature, and dynamic scenes list the colors they cycle through. A user scene's colors are whatever the
+   * user chose in the WiZ app, so it has none.
+   *
+   * @param scene The scene to describe.
+   * @return The colors of the scene, or none if they aren't known.
+   */
+  private def sceneColors(scene: Scene): Seq[Paint] = scene match
+    case static: Scene.Static => static match
+      case Scene.Static.Cozy => hex("#ff9a3c", "#ffb766")
+      case Scene.Static.WarmWhite => Seq(kelvin(2700))
+      case Scene.Static.Daylight => Seq(kelvin(4200))
+      case Scene.Static.CoolWhite => Seq(kelvin(6500))
+      case Scene.Static.NightLight => hex("#b85a12")
+      case Scene.Static.Focus => Seq(kelvin(5000))
+      case Scene.Static.Relax => Seq(kelvin(2400))
+      case Scene.Static.TrueColors => Seq(kelvin(4000))
+      case Scene.Static.TVTime => hex("#9a6fd1", "#ffb36b")
+      case Scene.Static.PlantGrowth => hex("#e040fb", "#ff4f9a")
+      case Scene.Static.White => Seq(kelvin(4000))
+      case Scene.Static.Rhythm => Seq(kelvin(2700), kelvin(6500), kelvin(2700))
+    case dynamic: Scene.Dynamic => dynamic match
+      case Scene.Dynamic.Ocean => hex("#0057b8", "#00a8cc", "#40e0d0")
+      case Scene.Dynamic.Romance => hex("#ff2d6f", "#c2185b", "#ff8fb1")
+      case Scene.Dynamic.Sunset => hex("#ff7a00", "#ff3d3d", "#c2387f")
+      case Scene.Dynamic.Party => hex("#ff1744", "#ffea00", "#00e676", "#2979ff", "#d500f9")
+      case Scene.Dynamic.Fireplace => hex("#ff3d00", "#ff7a00", "#ffb300")
+      case Scene.Dynamic.Forest => hex("#1b7a2f", "#7cb342", "#c0ca33")
+      case Scene.Dynamic.PastelColors => hex("#ffb3c6", "#b3d9ff", "#b9fbc0", "#fff3b0")
+      case Scene.Dynamic.WakeUp => hex("#ff6a00") :+ kelvin(4500)
+      case Scene.Dynamic.Bedtime => kelvin(3500) +: hex("#ff7a1a", "#a83200")
+      case Scene.Dynamic.Spring => hex("#9be15d", "#ffb7c5", "#fff59d")
+      case Scene.Dynamic.Summer => hex("#ffd54f", "#ff9800", "#4fc3f7")
+      case Scene.Dynamic.Fall => hex("#e65100", "#bf360c", "#ffb300")
+      case Scene.Dynamic.DeepDive => hex("#0d47a1", "#283593", "#00838f")
+      case Scene.Dynamic.Jungle => hex("#1b5e20", "#43a047", "#00897b", "#c6ff00")
+      case Scene.Dynamic.Mojito => hex("#76ff03", "#1de9b6", "#e8ffe0")
+      case Scene.Dynamic.Club => hex("#ff00cc", "#7b00ff", "#00c3ff")
+      case Scene.Dynamic.Christmas => hex("#e53935", "#2e7d32", "#fff4e0")
+      case Scene.Dynamic.Halloween => hex("#ff6d00", "#7b1fa2", "#ff9100")
+      case Scene.Dynamic.Candlelight => hex("#ff8a1f", "#ffb054", "#ff7a00")
+      case Scene.Dynamic.GoldenWhite => hex("#ffbf5e", "#ffe0a3")
+      case Scene.Dynamic.Pulse => kelvin(4000) +: hex("#8a7a66")
+      case Scene.Dynamic.Steampunk => hex("#b87333", "#ff8f00", "#8d6e63")
+      case Scene.Dynamic.Diwali => hex("#ff9800", "#ffeb3b", "#e91e63", "#ff5722")
+      case Scene.Dynamic.Alarm => hex("#ff1a1a", "#8b0000")
+      case Scene.Dynamic.SnowySky => hex("#e3f2fd", "#90caf9", "#ffffff")
+      case Scene.Dynamic.User1
+        | Scene.Dynamic.User2
+        | Scene.Dynamic.User3
+        | Scene.Dynamic.User4
+        | Scene.Dynamic.User5
+        | Scene.Dynamic.User6
+        | Scene.Dynamic.User7
+        | Scene.Dynamic.User8
+        | Scene.Dynamic.User9
+        | Scene.Dynamic.User10 => Seq.empty
+
+  /**
+   * Parses CSS hex colors.
+   *
+   * @param colors The hex colors to parse.
+   * @return The colors.
+   */
+  private def hex(colors: String*): Seq[Paint] =
+    colors.map(Paint.web)
+
+  /**
+   * Returns the CSS fill of a scene icon: its color, or a diagonal gradient of its colors.
+   *
+   * @param colors The colors of the scene, which must not be empty.
+   * @return The CSS fill of the icon.
+   */
+  private def iconFill(colors: Seq[Paint]): String =
+    if colors.size == 1 then Theme.css(colors.head)
+    else colors.map(Theme.css).mkString("linear-gradient(to bottom right, ", ", ", ")")
+
+  /**
+   * Reads the path of the icon that represents a scene from its SVG file in the `icons' folder.
    *
    * @param scene The scene to represent.
    * @return The path data of the icon.
@@ -563,24 +663,57 @@ object LightView:
       IconPath.findFirstMatchIn(source.mkString).fold("")(_.group(1))
 
   /**
-   * Creates a button that shows a scene with its icon above its name. It does nothing when pressed.
+   * Creates a button that shows a scene: its icon, filled with the scene's colors, above its name. It does nothing
+   * when pressed.
+   *
+   * The contents fill the button's square. The icon is kept at least [[IconGap]] above the name, and the space left
+   * over is shared above the icon, between the icon and the name, and below the name, so names of one or two lines
+   * both sit well. An icon whose scene's colors aren't known keeps the plain icon color.
    *
    * @param scene The scene to show.
    * @return The button.
    */
   private def sceneButton(scene: Scene): Button =
-    val icon = iconPath(scene)
-    new Button(scene.name):
-      graphic = new SVGPath:
-        content = icon
-        styleClass += "scene-icon"
-      contentDisplay = ContentDisplay.Top
-      wrapText = true
-      alignment = Pos.Center
-      textAlignment = TextAlignment.Center
+    val path = iconPath(scene)
+    val name = scene.name
+    val colors = sceneColors(scene)
+    def space(least: Double = 0): Region =
+      new Region:
+        minHeight = least
+        vgrow = Priority.Always
+    new Button:
+      contentDisplay = ContentDisplay.GraphicOnly
       maxWidth = Double.MaxValue
       maxHeight = Double.MaxValue
       styleClass = Seq("scene-button")
+      graphic = new VBox:
+        alignment = Pos.TopCenter
+        padding = Insets(TileInsetY, TileInsetX, TileInsetY, TileInsetX)
+        minWidth = TileSize
+        maxWidth = TileSize
+        minHeight = TileSize
+        maxHeight = TileSize
+        children = Seq(
+          space(),
+          new Region:
+            minWidth = IconSize
+            maxWidth = IconSize
+            minHeight = IconSize
+            maxHeight = IconSize
+            val fill: String =
+              Option.when(colors.nonEmpty)(s" -fx-background-color: ${iconFill(colors)};").getOrElse("")
+            style = s"-fx-shape: \"$path\";$fill"
+            styleClass += "scene-icon"
+          ,
+          space(IconGap),
+          new Label(name):
+            wrapText = true
+            textAlignment = TextAlignment.Center
+            alignment = Pos.Center
+            styleClass += "scene-name"
+          ,
+          space()
+        )
 
   /**
    * Returns the position of a value within a range.
@@ -602,8 +735,7 @@ object LightView:
   private def shine(status: Option[Status]): Paint = status match
     case Some(Status.White(temperature, _)) => kelvin(temperature)
     case Some(Status.Custom(color, _)) => Theme.blend(color.red, color.green, color.blue, color.cool, color.warm)
-    case Some(_: Status.Defined.Static) => kelvin(Temperature.Medium)
-    case Some(_: Status.Defined.Dynamic) => DynamicColors.head
+    case Some(defined: Status.Defined) => sceneColors(defined.scene).headOption.getOrElse(kelvin(Temperature.Medium))
     case _ => Paint.Transparent
 
   /**
@@ -615,9 +747,10 @@ object LightView:
   private def fill(status: Option[Status]): scalafx.scene.paint.Paint = status match
     case None => Paint.Transparent
     case Some(Status.Disabled) => OffColor
-    case Some(_: Status.Defined.Dynamic) =>
+    case Some(defined: Status.Defined) if sceneColors(defined.scene).size > 1 =>
+      val colors = sceneColors(defined.scene)
       LinearGradient(0, 0, 1, 1, true, CycleMethod.NoCycle,
-        DynamicColors.zipWithIndex.map((color, index) => Stop(index / (DynamicColors.size - 1.0), color)))
+        colors.zipWithIndex.map((color, index) => Stop(index / (colors.size - 1.0), color)).toList)
     case Some(_) => shine(status)
 
   /**

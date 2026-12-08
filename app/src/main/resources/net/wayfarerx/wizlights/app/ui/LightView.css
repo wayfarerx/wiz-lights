@@ -118,7 +118,10 @@
     -fx-background-radius: 8;
     -fx-border-color: -wl-border;
     -fx-border-radius: 8;
-    -fx-padding: 8 4 8 4;
+    -fx-padding: 0;
+}
+
+.light-view .scene-name {
     -fx-font-size: 12px;
     -fx-text-fill: -wl-text;
 }
@@ -131,18 +134,20 @@
 .light-view .scene-button-active:hover {
     -fx-background-color: #eef1fd;
     -fx-border-color: -wl-accent;
+}
+
+.light-view .scene-button-active .scene-name {
     -fx-text-fill: -wl-accent;
     -fx-font-weight: bold;
 }
 
-/*noinspection CssUnknownProperty*/
+/*
+ * The icon is drawn as the shape of a region, so it scales to the region's size. Its scene's colors are set inline,
+ * which overrides this fill. The faint shadow outlines pale colors, such as Snowy Sky's, against the white button.
+ */
 .light-view .scene-icon {
-    -fx-fill: -wl-muted;
-}
-
-/*noinspection CssUnknownProperty*/
-.light-view .scene-button-active .scene-icon {
-    -fx-fill: -wl-accent;
+    -fx-background-color: -wl-muted;
+    -fx-effect: dropshadow(gaussian, rgba(16, 24, 40, 0.35), 2, 0, 0, 0);
 }
 
 .light-view .color-preview {
