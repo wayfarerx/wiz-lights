@@ -190,6 +190,19 @@
     -fx-background-color: linear-gradient(to right, #000000, #ff932c);
 }
 
+.light-view .level-brightness > .track {
+    -fx-background-color: linear-gradient(to right, #2b2f36, #fff4e0);
+}
+
+.light-view .level-temperature > .track {
+    -fx-background-color: linear-gradient(to right, #ff9329, #fff4e5, #c9e2ff);
+}
+
+/* The accent is written out rather than looked up as -wl-accent, which CSS checkers reject inside a gradient. */
+.light-view .level-speed > .track {
+    -fx-background-color: linear-gradient(to right, #dfe2e8, #4f6bed);
+}
+
 .light-view .color-slider > .thumb {
     -fx-background-color: rgba(16, 24, 40, 0.45), #ffffff;
     -fx-background-insets: 0, 1.5;
@@ -208,33 +221,9 @@
     -fx-background-insets: 0, 2;
 }
 
-.light-view .meter {
-    -fx-pref-height: 10;
-}
-
-.light-view .meter > .track {
-    -fx-background-color: #eceef2;
-    -fx-background-insets: 0;
-    -fx-background-radius: 999;
-}
-
-.light-view .meter > .bar {
-    -fx-background-insets: 0;
-    -fx-background-radius: 999;
-    -fx-padding: 5;
-}
-
 .light-view .meter-unit {
     -fx-font-size: 13px;
     -fx-text-fill: -wl-muted;
-}
-
-.light-view .meter-default > .bar {
-    -fx-background-color: -wl-accent;
-}
-
-.light-view .meter-temperature > .bar {
-    -fx-background-color: linear-gradient(to right, #ff9329, #fff4e5, #c9e2ff);
 }
 
 .light-view .signal-bar {

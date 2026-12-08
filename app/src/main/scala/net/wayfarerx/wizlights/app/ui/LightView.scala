@@ -17,13 +17,17 @@ package net.wayfarerx.wizlights
 package app
 package ui
 
+import scala.collection.mutable
 import scala.io.Source
 import scala.util.Using
+
+import javafx.animation.PauseTransition
+import javafx.util.Duration as FxDuration
 
 import scalafx.beans.property.ObjectProperty
 import scalafx.geometry.{Insets, Pos}
 import scalafx.scene.{Cursor, Node}
-import scalafx.scene.control.{Button, ContentDisplay, Label, ProgressBar, ScrollPane}
+import scalafx.scene.control.{Button, ContentDisplay, Label, ScrollPane, Slider}
 import scalafx.scene.effect.DropShadow
 import scalafx.scene.input.MouseButton
 import scalafx.scene.layout.{HBox, Priority, Region, StackPane, TilePane, VBox}
@@ -42,7 +46,11 @@ import model.{Brightness, Light, MacAddress, Scene, Signal, Speed, Status, Tempe
  * shown in the same card, below the title and separated from it by a divider. Its device fields are shown elsewhere,
  * by a [[DeviceView]].
  *
- * @param changes      The function to call when this view is changed by the user.
+ * The user can switch the light on and off and set its brightness, its color temperature and, while it shows a
+ * dynamic scene, the scene's speed. Every change goes through a [[Debouncer]] before it
+ * reaches `changes`, so dragging a slider sends a handful of updates rather than one for every pixel it moves.
+ *
+ * @param changes      The function to call when this view is changed by the user, only ever through the debouncer.
  * @param initialName  The name of the light to show initially, if it has one.
  * @param initialLight The light to show initially, if any.
  */
@@ -54,6 +62,9 @@ class LightView(
 
   import LightView.*
   import Theme.{Gutter, styled}
+
+  /** The filter every change the user makes goes through on its way to `changes`. */
+  private val debouncer = Debouncer(changes)
 
   /** The light this view shows, or none to show a placeholder. */
   val light: ObjectProperty[Option[Light]] = ObjectProperty(this, "light", initialLight)
@@ -103,14 +114,20 @@ class LightView(
     wrapText = true
     managed <== visible
 
-  /** The temperature of white light. */
-  private val temperature = Meter("meter-temperature")
+  /** The temperature of white light, which the user can drag to make the light white at that temperature. */
+  private val temperature =
+    Level(Temperature.Warmest, Temperature.Coolest, "K", step = 100, "level-temperature")(
+      change(Temperature.from(_).map(Update.Temperature(_))), debouncer.flush)
 
-  /** The speed of a dynamic scene. */
-  private val speed = Meter()
+  /** The speed of a dynamic scene, which the user can drag while the light shows one. */
+  private val speed =
+    Level(Speed.Slowest, Speed.Fastest, "", step = 1, "level-speed")(
+      change(Speed.from(_).map(Update.Speed(_))), debouncer.flush)
 
-  /** The brightness of the light. */
-  private val brightness = Meter()
+  /** The brightness of the light, which the user can drag to change it. */
+  private val brightness =
+    Level(Brightness.Dimmest, Brightness.Brightest, "%", step = 1, "level-brightness")(
+      change(Brightness.from(_).map(Update.Brightness(_))), debouncer.flush)
 
   /** The row that shows the temperature of white light. */
   private val temperatureRow = row("Temperature", temperature)
@@ -263,18 +280,33 @@ class LightView(
   private def switch(): Unit =
     light.value.foreach: shown =>
       shown.status.foreach: status =>
-        changes(shown.macAddress, Update.Enabled(!status.isInstanceOf[Status.Enabled]))
+        debouncer.submit(shown.macAddress, Update.Enabled(!status.isInstanceOf[Status.Enabled]))
+
+  /**
+   * Returns a function that asks for the light being shown to be changed by the value a slider chose, if it is valid.
+   *
+   * @param update Makes the update for a chosen value, or explains why the value is invalid.
+   * @return A function that submits the update for a chosen value to the debouncer.
+   */
+  private def change(update: Int => Either[String, Update]): Int => Unit = value =>
+    for
+      shown <- light.value
+      valid <- update(value).toOption
+    do debouncer.submit(shown.macAddress, valid)
 
   /**
    * Updates the toggle or badge, the swatch and the status to show the status of a light.
    *
    * The temperature, the speed of a dynamic scene and the color editor show the light's values, if it has them. A
-   * meter whose value the light doesn't have is cleared, while the color editor shows plain white when switching to a
-   * light that doesn't have a custom color. The scene button of the light's scene, if it has one, appears pressed.
+   * slider whose value the light doesn't have keeps its position but shows no number, while the color editor shows
+   * plain white when switching to a light that doesn't have a custom color. The speed slider is only enabled while the
+   * light shows a dynamic scene, since speed means nothing to any other mode. The scene button of the light's scene,
+   * if it has one, appears pressed.
+   *
    * The mode tab that shows the status is selected when switching to a light that is on, and when the light's mode
-   * changes, such as from white light to a scene, or after it is switched on. Otherwise, the selected tab is left alone,
-   * so an update that only changes the brightness or a value within the same mode doesn't move the user off a tab
-   * they chose.
+   * changes, such as from white light to a scene, or after it is switched on. Otherwise, the selected tab is left
+   * alone, so an update that only changes the brightness or a value within the same mode doesn't move the user off a
+   * tab they chose.
    *
    * @param status   The status of the light, if known.
    * @param switched Whether this view has switched to a different light, rather than updated the same one.
@@ -301,13 +333,14 @@ class LightView(
         statusTab = None
         display(note)
       case Some(enabled: Status.Enabled) =>
-        brightness.show(fraction(enabled.brightness, Brightness.Dimmest, Brightness.Brightest), enabled.brightness.toString, "%")
+        brightness.show(enabled.brightness)
         temperature.clear()
         speed.clear()
+        speed.disable = !enabled.isInstanceOf[Status.Defined.Dynamic]
         if switched then colorEditor.reset()
         val (tab, active) = enabled match
           case Status.White(kelvin, _) =>
-            temperature.show(fraction(kelvin, Temperature.Warmest, Temperature.Coolest), kelvin.toString, "K")
+            temperature.show(kelvin)
             (whiteTab, None)
           case Status.Custom(color, _) =>
             colorEditor.show(color)
@@ -315,7 +348,7 @@ class LightView(
           case Status.Defined.Static(scene, _) =>
             (staticTab, Some(scene))
           case Status.Defined.Dynamic(scene, sceneSpeed, _) =>
-            speed.show(fraction(sceneSpeed, Speed.Slowest, Speed.Fastest), sceneSpeed.toString)
+            speed.show(sceneSpeed)
             (dynamicTab, Some(scene))
         sceneButtons.foreach: (scene, button) =>
           Theme.restyle(button, "scene-button" +: Option.when(active.contains(scene))("scene-button-active").toSeq*)
@@ -375,6 +408,12 @@ object LightView:
   /** The color of a light that is reachable but switched off. */
   private val OffColor = Paint.rgb(58, 62, 70)
 
+  /** How long the user must pause before a held-back change is sent. */
+  private val QuietTime = java.time.Duration.ofMillis(150)
+
+  /** The longest a change is held back while the user keeps changing it. */
+  private val LongestWait = java.time.Duration.ofMillis(400)
+
   /**
    * The dynamic scenes that have buttons, in the order they are defined. The user scenes are left out: their colors and
    * effects are whatever the user set up in the WiZ app, so a button couldn't show what they look like.
@@ -400,60 +439,154 @@ object LightView:
   private val IconGap = 10.0
 
   /**
-   * A bar that shows a value within its range, followed by a caption, with room above and below it.
+   * A slider the user drags to choose a value within a range, in steps, followed by a caption.
    *
-   * @param variant The style class that colors the bar.
+   * While the user drags it, the thumb snaps to the steps, the caption follows it and each new value is passed to
+   * `onChange`, and `onSettle` is called when they let go. Values shown with [[show]] move the slider without calling
+   * either, and are ignored while the user is dragging, so the light's reported state can't pull the slider out from
+   * under them. Disabling the level dims it and stops the user from dragging it.
+   *
+   * @param minimum  The smallest value.
+   * @param maximum  The largest value.
+   * @param units    The unit of the value.
+   * @param step     The difference between neighboring values the user can choose.
+   * @param variant  The style class that colors the track.
+   * @param onChange Called with each value the user chooses.
+   * @param onSettle Called when the user lets go of the slider.
    */
-  private class Meter(variant: String = "meter-default") extends HBox:
+  private final class Level(minimum: Int, maximum: Int, units: String, step: Int, variant: String)(
+    onChange: Int => Unit,
+    onSettle: () => Unit
+  ) extends HBox:
 
-    /** The bar that shows the value. */
-    private val bar = new ProgressBar:
+    /** The slider that shows and chooses the value. */
+    private val slider = new Slider(minimum, maximum, minimum):
       maxWidth = Double.MaxValue
       hgrow = Priority.Always
-      styleClass ++= Seq("meter", variant)
+      majorTickUnit = step
+      minorTickCount = 0
+      snapToTicks = true
+      blockIncrement = (maximum - minimum) / 20.0
+      styleClass ++= Seq("color-slider", variant)
 
     /** The number that describes the value. */
-    private val number = new Label:
-      styleClass += "field-value"
+    private val number = Theme.styled("field-value")
+
+    /** The unit of the number. */
+    private val unit = Theme.styled("meter-unit", units)
+
+    /** The value last shown or chosen. */
+    private var current = minimum
+
+    /** Whether the slider is being moved by [[show]] rather than by the user. */
+    private var showing = false
+
+    spacing = Theme.Spacing
+    padding = Insets(10, 0, 10, 0)
+    alignment = Pos.CenterLeft
+    children = Seq(slider, caption(number, unit))
+    slider.value.onChange: (_, _, value) =>
+      val chosen = ((value.doubleValue - minimum) / step).round.toInt * step + minimum
+      if !showing && chosen != current then
+        current = chosen
+        number.text = chosen.toString
+        onChange(chosen)
+    slider.valueChanging.onChange((_, _, changing) => if !changing then onSettle())
+    clear()
 
     /**
-     * The unit of the number, which is not bold: the bold "%" of the system font is drawn cut off on the right.
+     * Shows a value, unless the user is dragging the slider.
+     *
+     * @param value The value to show.
      */
-    private val unit = new Label:
-      styleClass += "meter-unit"
+    def show(value: Int): Unit =
+      if !slider.valueChanging.value then
+        showing = true
+        try slider.value = value
+        finally showing = false
+        current = value
+        number.text = value.toString
+        unit.text = units
 
-    /** The caption that describes the value: its number followed by its unit. */
-    private val caption = new HBox:
+    /** Shows that there is no value: the slider stays where it is, but the caption shows a dash. */
+    def clear(): Unit =
+      if !slider.valueChanging.value then
+        current = Int.MinValue
+        number.text = "—"
+        unit.text = ""
+
+  /**
+   * Holds back the changes the user makes until they pause, so a burst of changes sends only its last one.
+   *
+   * Changes are kept per light and per kind of update, so a new brightness replaces a pending brightness but never a
+   * pending switch on or off. A pending change is sent once [[QuietTime]] has passed without another of its kind, or
+   * when [[LongestWait]] has passed since the first one held back, so a long drag still sends now and then and the
+   * light follows it. [[flush]] sends every pending change at once. It runs on the JavaFX thread, like the view.
+   *
+   * @param send The function to send each change to.
+   */
+  private final class Debouncer(send: (MacAddress, Update) => Unit):
+
+    /** The changes that haven't been sent yet, by light and kind of update. */
+    private val pending = mutable.LinkedHashMap.empty[(MacAddress, Class[?]), Pending]
+
+    /**
+     * Holds back a change, replacing any pending change of the same kind to the same light.
+     *
+     * @param macAddress The MAC address of the light to change.
+     * @param update     The change to make.
+     */
+    def submit(macAddress: MacAddress, update: Update): Unit =
+      val key = (macAddress, update.getClass)
+      pending.get(key) match
+        case Some(held) =>
+          held.update = update
+          if System.nanoTime - held.since >= LongestWait.toNanos then release(key) else held.timer.playFromStart()
+        case None =>
+          val timer = PauseTransition(FxDuration.millis(QuietTime.toMillis.toDouble))
+          timer.setOnFinished(_ => release(key))
+          pending(key) = Pending(update, System.nanoTime, timer)
+          timer.play()
+
+    /** Sends every pending change now, oldest first. */
+    def flush(): Unit =
+      pending.keys.toList.foreach(release)
+
+    /**
+     * Sends a pending change and stops its timer.
+     *
+     * @param key The light and kind of update of the change.
+     */
+    private def release(key: (MacAddress, Class[?])): Unit =
+      pending.remove(key).foreach: held =>
+        held.timer.stop()
+        send(key._1, held.update)
+
+  /**
+   * A change that is being held back.
+   *
+   * @param update The latest change of its kind.
+   * @param since  When the first change of its kind was held back, in nanoseconds.
+   * @param timer  The timer that sends the change once the user pauses.
+   */
+  private final class Pending(var update: Update, val since: Long, val timer: PauseTransition)
+
+  /**
+   * Creates the caption that describes a value: its number followed by its unit.
+   *
+   * The unit is not bold, because the bold "%" of the system font is drawn cut off on the right.
+   *
+   * @param number The label of the number.
+   * @param unit   The label of the unit.
+   * @return The caption.
+   */
+  private def caption(number: Label, unit: Label): HBox =
+    new HBox:
       spacing = 2
       prefWidth = 64
       minWidth = Region.UsePrefSize
       alignment = Pos.BaselineLeft
       children = Seq(number, unit)
-
-    spacing = Theme.Spacing
-    padding = Insets(10, 0, 10, 0)
-    alignment = Pos.CenterLeft
-    children = Seq(bar, caption)
-
-    /**
-     * Shows a value.
-     *
-     * @param position The position of the value within its range, from 0 to 1.
-     * @param amount   The number that describes the value.
-     * @param units    The unit of the number, if it has one.
-     */
-    def show(position: Double, amount: String, units: String = ""): Unit =
-      disable = false
-      bar.progress = position
-      number.text = amount
-      unit.text = units
-
-    /** Shows that there is no value, by emptying and dimming the bar. */
-    def clear(): Unit =
-      disable = true
-      bar.progress = 0
-      number.text = "—"
-      unit.text = ""
 
   /**
    * Stacks sections in a column, separated by the gutter.
@@ -718,17 +851,6 @@ object LightView:
           ,
           space()
         )
-
-  /**
-   * Returns the position of a value within a range.
-   *
-   * @param value   The value.
-   * @param minimum The bottom of the range.
-   * @param maximum The top of the range.
-   * @return The position of the value within the range, from 0 to 1.
-   */
-  private def fraction(value: Int, minimum: Int, maximum: Int): Double =
-    ((value - minimum).toDouble / (maximum - minimum)).max(0).min(1)
 
   /**
    * Returns the color a light shines with.
