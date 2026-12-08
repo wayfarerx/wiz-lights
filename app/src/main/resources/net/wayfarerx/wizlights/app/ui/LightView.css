@@ -50,6 +50,7 @@
     -fx-padding: 6 6 6 6;
 }
 
+/*noinspection CssInvalidPseudoSelector*/
 .light-view .tab-pane > .tab-header-area > .headers-region > .tab:selected {
     -fx-border-color: -wl-accent;
 }
@@ -60,10 +61,12 @@
     -fx-text-fill: -wl-faint;
 }
 
+/*noinspection CssInvalidPseudoSelector*/
 .light-view .tab-pane > .tab-header-area > .headers-region > .tab:selected .tab-label {
     -fx-text-fill: -wl-text;
 }
 
+/*noinspection CssInvalidPseudoSelector*/
 .light-view .tab-pane > .tab-header-area > .headers-region > .tab:selected .focus-indicator {
     -fx-border-color: transparent;
 }
@@ -118,19 +121,32 @@
     -fx-background-radius: 999;
 }
 
-.light-view .badge-on {
-    -fx-background-color: #dcf5e7;
-    -fx-text-fill: #18794e;
-}
-
-.light-view .badge-off {
-    -fx-background-color: #e9ebef;
-    -fx-text-fill: #4b5563;
-}
-
 .light-view .badge-unreachable {
     -fx-background-color: #fde8e8;
     -fx-text-fill: #b42318;
+}
+
+.light-view .toggle {
+    -fx-padding: 3;
+    -fx-background-radius: 999;
+    -fx-border-radius: 999;
+    -fx-border-width: 1;
+}
+
+.light-view .toggle-on {
+    -fx-background-color: #30a46c;
+    -fx-border-color: #2a9461;
+}
+
+.light-view .toggle-off {
+    -fx-background-color: #dfe2e8;
+    -fx-border-color: #d3d7df;
+}
+
+.light-view .toggle-thumb {
+    -fx-background-color: #ffffff;
+    -fx-background-radius: 999;
+    -fx-effect: dropshadow(gaussian, rgba(16, 24, 40, 0.28), 3, 0, 0, 1);
 }
 
 .light-view .swatch {

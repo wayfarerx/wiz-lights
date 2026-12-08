@@ -19,9 +19,10 @@ package ui
 
 import scalafx.beans.property.ObjectProperty
 import scalafx.geometry.{Insets, Pos}
-import scalafx.scene.Node
+import scalafx.scene.{Cursor, Node}
 import scalafx.scene.control.{Label, ProgressBar, ScrollPane, Tab, TabPane}
 import scalafx.scene.effect.DropShadow
+import scalafx.scene.input.MouseButton
 import scalafx.scene.layout.{HBox, Priority, Region, StackPane, VBox}
 import scalafx.scene.paint.{Color as Paint, CycleMethod, LinearGradient, Stop}
 import scalafx.scene.shape.Circle
@@ -66,8 +67,29 @@ class LightView(
   /** The name of the light, or its MAC address if it has no name. */
   private val title = styled("title")
 
-  /** Whether the light is on, off or unreachable. */
-  private val badge = styled("badge")
+  /** The badge shown in place of the toggle when the light is unreachable. */
+  private val badge = new Label("Unreachable"):
+    styleClass ++= Seq("badge", "badge-unreachable")
+    managed <== visible
+
+  /** The thumb of the toggle, which sits on the right when the light is on and on the left when it is off. */
+  private val thumb = new Region:
+    minWidth = 18
+    maxWidth = 18
+    minHeight = 18
+    maxHeight = 18
+    styleClass += "toggle-thumb"
+
+  /** The toggle that shows whether a reachable light is on or off, and switches it the other way when clicked. */
+  private val toggle = new StackPane:
+    minWidth = 44
+    maxWidth = 44
+    minHeight = 24
+    maxHeight = 24
+    cursor = Cursor.Hand
+    managed <== visible
+    children = Seq(thumb)
+    onMouseClicked = event => if event.getButton == MouseButton.Primary.delegate then switch()
 
   /** Explains why a light that isn't on has no settings. */
   private val note = new Label:
@@ -174,6 +196,7 @@ class LightView(
             padding = Insets(6, 0, 6, 0)
             children = Seq(
               badge,
+              toggle,
               new Region:
                 minHeight = 10
                 vgrow = Priority.Always
@@ -229,7 +252,17 @@ class LightView(
       showField(deviceType, shown.device)
 
   /**
-   * Updates the badge, the swatch and the status tab to show the status of a light.
+   * Asks for the light being shown to be switched to the opposite of its current state, if that state is known.
+   *
+   * The toggle is not changed here. It moves once the light's new status is shown.
+   */
+  private def switch(): Unit =
+    light.value.foreach: shown =>
+      shown.status.foreach: status =>
+        changes(shown.macAddress, Update.Enabled(!status.isInstanceOf[Status.Enabled]))
+
+  /**
+   * Updates the toggle or badge, the swatch and the status tab to show the status of a light.
    *
    * @param status The status of the light, if known.
    */
@@ -238,20 +271,19 @@ class LightView(
     glow.color = shine(status)
     swatch.effect.value = if status.exists(_.isInstanceOf[Status.Enabled]) then glow.delegate else null
     swatch.styleClass = "swatch" +: Option.when(status.isEmpty)("swatch-unknown").toSeq
+    val on = status.exists(_.isInstanceOf[Status.Enabled])
+    badge.visible = status.isEmpty
+    toggle.visible = status.isDefined
+    toggle.alignment = if on then Pos.CenterRight else Pos.CenterLeft
+    toggle.styleClass = Seq("toggle", if on then "toggle-on" else "toggle-off")
     status match
       case None =>
-        badge.text = "Unreachable"
-        badge.styleClass = Seq("badge", "badge-unreachable")
         note.text = "This light is not responding, so its status is unknown."
         display(note)
       case Some(Status.Disabled) =>
-        badge.text = "Off"
-        badge.styleClass = Seq("badge", "badge-off")
         note.text = "This light is switched off."
         display(note)
       case Some(enabled: Status.Enabled) =>
-        badge.text = "On"
-        badge.styleClass = Seq("badge", "badge-on")
         brightness.show(fraction(enabled.brightness, Brightness.Dimmest, Brightness.Brightest), s"${enabled.brightness}%")
         enabled match
           case Status.White(kelvin, _) =>
