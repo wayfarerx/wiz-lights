@@ -185,10 +185,7 @@ class LightingView private (
     Option(node.delegate.getParent).foreach: parent =>
       val children = parent.getChildren
       val current = children.indexOf(node.delegate)
-      val others = children.asScala.filter(_ ne node.delegate).flatMap(nodes.get)
-      val target = others.indexWhere(compare(node, _) < 0) match
-        case -1 => others.size
-        case index => index
+      val target = position(children.asScala.filter(_ ne node.delegate), node)
       if current != target then
         val remembered = Option(selectionModel().getSelectedItem)
         children.remove(node.delegate)
@@ -197,15 +194,15 @@ class LightingView private (
         refreshSelected()
 
   /**
-   * Returns where a node belongs among the children of a tree item, which must not already include it.
+   * Returns where a node belongs among sibling tree items, which must not include it.
    *
-   * @param parent The tree item to add the node to.
-   * @param node   The node to add.
+   * @param siblings The tree items to place the node among, in order.
+   * @param node     The node to place.
    * @return The index the node belongs at.
    */
-  private def position(parent: jfxsc.TreeItem[String], node: Node): Int =
-    val index = parent.getChildren.asScala.indexWhere(child => nodes.get(child).exists(compare(node, _) < 0))
-    if index < 0 then parent.getChildren.size else index
+  private def position(siblings: collection.Seq[jfxsc.TreeItem[String]], node: Node): Int =
+    val index = siblings.indexWhere(sibling => nodes.get(sibling).exists(compare(node, _) < 0))
+    if index < 0 then siblings.size else index
 
   /**
    * Adds a node to the children of a tree item, where its label belongs.
@@ -214,7 +211,7 @@ class LightingView private (
    * @param node   The node to add.
    */
   private def insert(parent: jfxsc.TreeItem[String], node: Node): Unit =
-    parent.getChildren.add(position(parent, node), node.delegate)
+    parent.getChildren.add(position(parent.getChildren.asScala, node), node.delegate)
 
   /**
    * Compares two sibling nodes: groups come before lights, then nodes are compared by label and finally by key.
@@ -267,25 +264,19 @@ class LightingView private (
    * @param location Where to add the light.
    */
   private def attach(node: LightNode, location: Location): Unit =
-    val room = rooms.getOrElse(location.room, {
+    val room = rooms.getOrElseUpdate(location.room, {
       val created = register(RoomNode(location.room))
       insert(rootItem.delegate, created)
-      rooms(location.room) = created
       created
     })
-    location.group match
-      case Some(id) =>
-        val group = room.groups.getOrElse(id, {
-          val created = register(GroupNode(location.room, id))
-          insert(room.delegate, created)
-          room.groups(id) = created
-          created
-        })
-        insert(group.delegate, node)
-        group.lights(node.macAddress) = node
-      case None =>
-        insert(room.delegate, node)
-        room.lights(node.macAddress) = node
+    val container = location.group.fold[Container](room): id =>
+      room.groups.getOrElseUpdate(id, {
+        val created = register(GroupNode(location.room, id))
+        insert(room.delegate, created)
+        created
+      })
+    insert(container.delegate, node)
+    container.lights(node.macAddress) = node
 
   /**
    * Removes a light's item from the room or group at a location, leaving any empty containers in place.
@@ -294,15 +285,11 @@ class LightingView private (
    * @param location Where the light currently is.
    */
   private def detach(node: LightNode, location: Location): Unit =
-    rooms.get(location.room).foreach: room =>
-      location.group match
-        case Some(id) =>
-          room.groups.get(id).foreach: group =>
-            group.lights -= node.macAddress
-            group.children -= node.delegate
-        case None =>
-          room.lights -= node.macAddress
-          room.children -= node.delegate
+    val container = rooms.get(location.room).flatMap: room =>
+      location.group.fold[Option[Container]](Some(room))(room.groups.get)
+    container.foreach: found =>
+      found.lights -= node.macAddress
+      found.children -= node.delegate
 
   /**
    * Removes the group and room at a location if they no longer contain anything.
@@ -401,19 +388,27 @@ object LightingView:
   private sealed abstract class Node(val key: String, val defaultLabel: String) extends TreeItem[String](defaultLabel)
 
   /**
+   * A tree item that contains lights, which starts expanded.
+   *
+   * @param key          The key the name of this item is stored under.
+   * @param defaultLabel The label of this item when it has no name.
+   */
+  private sealed abstract class Container(key: String, defaultLabel: String) extends Node(key, defaultLabel):
+
+    expanded = true
+
+    /** The lights directly in this item, by MAC address. */
+    val lights: mutable.Map[MacAddress, LightNode] = mutable.HashMap.empty
+
+  /**
    * The tree item for a room, which lists its groups before its ungrouped lights.
    *
    * @param room The ID of the room.
    */
-  private final class RoomNode(val room: Room) extends Node(s"room-$room", s"Room: $room"):
-
-    expanded = true
+  private final class RoomNode(val room: Room) extends Container(s"room-$room", s"Room: $room"):
 
     /** The groups in this room, by ID. */
     val groups: mutable.Map[Group, GroupNode] = mutable.HashMap.empty
-
-    /** The lights directly in this room, by MAC address. */
-    val lights: mutable.Map[MacAddress, LightNode] = mutable.HashMap.empty
 
   /**
    * The tree item for a group within a room.
@@ -421,12 +416,7 @@ object LightingView:
    * @param room  The ID of the room the group is in.
    * @param group The ID of the group.
    */
-  private final class GroupNode(room: Room, val group: Group) extends Node(s"group-$room-$group", s"Group: $group"):
-
-    expanded = true
-
-    /** The lights in this group, by MAC address. */
-    val lights: mutable.Map[MacAddress, LightNode] = mutable.HashMap.empty
+  private final class GroupNode(room: Room, val group: Group) extends Container(s"group-$room-$group", s"Group: $group")
 
   /**
    * The tree item for a light, which is kept for as long as the view exists.

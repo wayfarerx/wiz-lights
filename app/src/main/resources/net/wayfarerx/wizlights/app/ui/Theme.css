@@ -1,0 +1,32 @@
+/*
+ * The color tokens and field styles shared by the views.
+ */
+
+.themed {
+    -wl-background: #f3f4f7;
+    -wl-surface: #ffffff;
+    -wl-border: #e2e5eb;
+    -wl-text: #1d2129;
+    -wl-muted: #6b7280;
+    -wl-faint: #9aa1ad;
+    -wl-accent: #4f6bed;
+    -fx-font-family: "System";
+}
+
+.themed .field-label {
+    -fx-font-size: 13px;
+    -fx-text-fill: -wl-muted;
+}
+
+.themed .field-value {
+    -fx-font-size: 13px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -wl-text;
+}
+
+.themed .field-missing {
+    -fx-font-size: 13px;
+    -fx-font-weight: normal;
+    -fx-text-fill: -wl-faint;
+    -fx-font-style: italic;
+}

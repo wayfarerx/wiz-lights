@@ -1,0 +1,7 @@
+/*
+ * Styles for the device view. The color tokens and field styles come from Theme.css.
+ */
+
+.device-view {
+    -fx-background-color: -wl-surface;
+}

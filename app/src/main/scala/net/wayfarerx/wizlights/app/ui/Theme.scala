@@ -1,0 +1,112 @@
+/*
+ * Copyright (c) 2026 wayfarerx.net.
+ *
+ * This file is licensed to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *    http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package net.wayfarerx.wizlights
+package app
+package ui
+
+import scalafx.scene.control.Label
+import scalafx.scene.paint.Color as Paint
+
+import model.MacAddress
+
+/**
+ * The layout, styles and colors shared by the views.
+ *
+ * A themed view has the [[StyleClass]] style class and loads the [[Stylesheet]] before its own stylesheet, which
+ * gives it the shared color tokens and field styles.
+ */
+private[ui] object Theme:
+
+  /** The stylesheet that holds the shared color tokens and field styles. */
+  val Stylesheet: String = getClass.getResource("Theme.css").toExternalForm
+
+  /** The style class of a themed view, which the shared color tokens are defined on. */
+  val StyleClass = "themed"
+
+  /** The space between sections, which matches the padding of a card. */
+  val Gutter = 20.0
+
+  /** The space between closely related items, such as slider rows or scene buttons. */
+  val Spacing = 16.0
+
+  /** The width of a column of field names. */
+  val LabelWidth = 110.0
+
+  /** The cool white component of custom colors. */
+  private val CoolWhite = (201, 226, 255)
+
+  /** The warm white component of custom colors. */
+  private val WarmWhite = (255, 147, 44)
+
+  /**
+   * Creates a label with a style class.
+   *
+   * @param styleName The style class of the label.
+   * @param text      The initial text of the label.
+   * @return The label.
+   */
+  def styled(styleName: String, text: String = ""): Label =
+    new Label(text):
+      styleClass += styleName
+
+  /**
+   * Formats a MAC address for display: upper case, with its bytes separated by colons.
+   *
+   * @param macAddress The MAC address to format.
+   * @return The formatted MAC address.
+   */
+  def display(macAddress: MacAddress): String =
+    macAddress.toUpperCase.grouped(2).mkString(":")
+
+  /**
+   * Approximates the color of the channels of a custom color, including its white components.
+   *
+   * @param red   The red channel.
+   * @param green The green channel.
+   * @param blue  The blue channel.
+   * @param cool  The cool white channel.
+   * @param warm  The warm white channel.
+   * @return The approximate color of the light.
+   */
+  def blend(red: Int, green: Int, blue: Int, cool: Int, warm: Int): Paint =
+    def channel(base: Int, coolPart: Int, warmPart: Int): Double =
+      base + cool * coolPart / 255.0 + warm * warmPart / 255.0
+    rgb(
+      channel(red, CoolWhite._1, WarmWhite._1),
+      channel(green, CoolWhite._2, WarmWhite._2),
+      channel(blue, CoolWhite._3, WarmWhite._3)
+    )
+
+  /**
+   * Formats a color as a CSS hex color.
+   *
+   * @param color The color to format.
+   * @return The CSS hex color.
+   */
+  def css(color: Paint): String =
+    f"#${(color.red * 255).round}%02x${(color.green * 255).round}%02x${(color.blue * 255).round}%02x"
+
+  /**
+   * Creates an opaque color from channels that may be out of range.
+   *
+   * @param red   The red channel.
+   * @param green The green channel.
+   * @param blue  The blue channel.
+   * @return The color with each channel clamped to 0 - 255.
+   */
+  def rgb(red: Double, green: Double, blue: Double): Paint =
+    def clamp(channel: Double): Int = channel.round.toInt.max(0).min(255)
+    Paint.rgb(clamp(red), clamp(green), clamp(blue))

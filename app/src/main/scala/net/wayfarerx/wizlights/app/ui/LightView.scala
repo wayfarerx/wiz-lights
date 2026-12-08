@@ -17,25 +17,30 @@ package net.wayfarerx.wizlights
 package app
 package ui
 
+import scala.io.Source
+import scala.util.Using
+
 import scalafx.beans.property.ObjectProperty
 import scalafx.geometry.{Insets, Pos}
 import scalafx.scene.{Cursor, Node}
-import scalafx.scene.control.{Label, ProgressBar, ScrollPane, Tab, TabPane}
+import scalafx.scene.control.{Button, ContentDisplay, Label, ProgressBar, ScrollPane}
 import scalafx.scene.effect.DropShadow
 import scalafx.scene.input.MouseButton
-import scalafx.scene.layout.{HBox, Priority, Region, StackPane, VBox}
+import scalafx.scene.layout.{HBox, Priority, Region, StackPane, TilePane, VBox}
 import scalafx.scene.paint.{Color as Paint, CycleMethod, LinearGradient, Stop}
-import scalafx.scene.shape.Circle
+import scalafx.scene.shape.{Circle, SVGPath}
+import scalafx.scene.text.TextAlignment
 
-import model.{Brightness, Color, Light, MacAddress, Scene, Signal, Speed, Status, Temperature, Update}
+import model.{Brightness, Light, MacAddress, Scene, Signal, Speed, Status, Temperature, Update}
 
 /**
  * A view that displays all the information about a light.
  *
  * The view's nodes are built once. The light being shown is held in the [[light]] property and its name in the
  * [[name]] property. Either can be set directly or bound to another property, and the nodes are updated in place
- * whenever they change. A named light is titled with its name, otherwise with its MAC address. Below the title card,
- * the light's status and its device fields are shown on separate tabs.
+ * whenever they change. A named light is titled with its name, otherwise with its MAC address. The light's status is
+ * shown in the same card, below the title and separated from it by a divider. Its device fields are shown elsewhere,
+ * by a [[DeviceView]].
  *
  * @param changes      The function to call when this view is changed by the user.
  * @param initialName  The name of the light to show initially, if it has one.
@@ -48,6 +53,7 @@ class LightView(
 ) extends ScrollPane:
 
   import LightView.*
+  import Theme.{Gutter, Spacing, styled}
 
   /** The light this view shows, or none to show a placeholder. */
   val light: ObjectProperty[Option[Light]] = ObjectProperty(this, "light", initialLight)
@@ -97,35 +103,66 @@ class LightView(
     wrapText = true
     managed <== visible
 
-  /** The mode the light is in. */
-  private val mode = styled("field-value")
-
   /** The temperature of white light. */
   private val temperature = Meter("meter-temperature")
-
-  /** A chip that shows a custom color. */
-  private val chip = new Region:
-    minWidth = 18
-    minHeight = 18
-    styleClass += "chip"
-
-  /** The hex code of a custom color. */
-  private val hex = styled("field-value")
-
-  /** The components of a custom color. */
-  private val components = styled("field-detail")
-
-  /** The name of a scene. */
-  private val sceneName = styled("field-value")
-
-  /** Whether a scene is static or dynamic. */
-  private val sceneKind = styled("pill")
 
   /** The speed of a dynamic scene. */
   private val speed = Meter()
 
   /** The brightness of the light. */
   private val brightness = Meter()
+
+  /** The row that shows the temperature of white light. */
+  private val temperatureRow = row("Temperature", temperature)
+
+  /** The row that shows the speed of a dynamic scene. */
+  private val speedRow = row("Speed", speed)
+
+  /** The row that shows the brightness of a light that is on. */
+  private val brightnessRow = row("Brightness", brightness)
+
+  /** The buttons that show the static scenes, in the order they are defined. */
+  private val staticButtons = Scene.Static.values.toSeq.map(scene => scene -> sceneButton(scene))
+
+  /** The buttons that show the dynamic scenes, in the order they are defined. */
+  private val dynamicButtons = Scene.Dynamic.values.toSeq.map(scene => scene -> sceneButton(scene))
+
+  /** Every scene button, by the scene it shows. */
+  private val sceneButtons: Map[Scene, Button] = (staticButtons ++ dynamicButtons).toMap
+
+  /** The editor that shows a custom color. */
+  private val colorEditor = ColorEditor()
+
+  /** The tab that shows white light. */
+  private val whiteTab = TabBar.Tab("White")
+
+  /** The tab that lists the static scenes. */
+  private val staticTab = TabBar.Tab("Static")
+
+  /** The tab that lists the dynamic scenes. */
+  private val dynamicTab = TabBar.Tab("Dynamic")
+
+  /** The tab that shows a custom color. */
+  private val colorTab = TabBar.Tab("Color")
+
+  /** The headers of the mode tabs, which select the body shown below them. */
+  private val modeTabs = TabBar(whiteTab, colorTab, staticTab, dynamicTab)
+
+  /** The mode tabs that show the white light, color or scene of a light that is on. */
+  private val modes = new VBox:
+    spacing = Gutter
+    managed <== visible
+    children = Seq(
+      modeTabs,
+      new StackPane:
+        alignment = Pos.TopLeft
+        children = Seq(
+          TabBar.body(whiteTab, temperatureRow),
+          TabBar.body(colorTab, colorEditor),
+          TabBar.body(staticTab, sceneGrid(staticButtons.map(_._2))),
+          TabBar.body(dynamicTab, column(speedRow, sceneGrid(dynamicButtons.map(_._2))))
+        )
+    )
 
   /** The bars that show the signal strength, weakest first. */
   private val signalBars = (1 to 3).map: level =>
@@ -135,32 +172,8 @@ class LightView(
       minHeight = 4 + level * 4
       maxHeight = 4 + level * 4
 
-  /** The MAC address of the light. */
-  private val macAddress = styled("field-value")
-
-  /** The device fields, each of which shows a value or that it is unknown. */
-  private val ipAddress, module, firmware, deviceType = styled("field-missing")
-
-  /** The row that shows the mode of a light that is on. */
-  private val modeRow = row("Mode", mode)
-
-  /** The row that shows the temperature of white light. */
-  private val temperatureRow = row("Temperature", temperature)
-
-  /** The row that shows a custom color. */
-  private val colorRow = row("Color", side(chip, hex, components))
-
-  /** The row that shows a scene. */
-  private val sceneRow = row("Scene", side(sceneName, sceneKind))
-
-  /** The row that shows the speed of a dynamic scene. */
-  private val speedRow = row("Speed", speed)
-
-  /** The row that shows the brightness of a light that is on. */
-  private val brightnessRow = row("Brightness", brightness)
-
-  /** Every node of the status tab that is shown or hidden depending on the light's mode. */
-  private val statusNodes = Seq(note, modeRow, temperatureRow, colorRow, sceneRow, speedRow, brightnessRow)
+  /** Every node of the status that is shown or hidden depending on the light's mode. */
+  private val statusNodes = Seq(note, brightnessRow, modes)
 
   /** The prompt shown when there is no light. */
   private val placeholder = new VBox:
@@ -170,86 +183,77 @@ class LightView(
     children = Seq(styled("placeholder-title", "No light selected"),
       styled("placeholder-text", "Choose a light from the list to see its details."))
 
-  /** The details shown when there is a light. */
+  /** The details shown when there is a light: a card with the title above a divider and the status below it. */
   private val details = new VBox:
-    spacing = 16
     padding = Insets(24)
     managed <== visible
-    children = Seq(
-      new HBox:
-        spacing = 20
-        alignment = Pos.CenterLeft
-        styleClass += "card"
-        children = Seq(
-          new StackPane:
-            minWidth = 72
-            minHeight = 72
-            children = Seq(swatch)
-          ,
-          new StackPane:
-            alignment = Pos.CenterLeft
-            hgrow = Priority.Always
-            children = Seq(title)
-          ,
-          new VBox:
-            alignment = Pos.Center
-            padding = Insets(6, 0, 6, 0)
-            children = Seq(
-              badge,
-              toggle,
-              new Region:
-                minHeight = 10
-                vgrow = Priority.Always
-              ,
-              new HBox:
-                spacing = 2
-                alignment = Pos.BottomCenter
-                children = signalBars
-            )
-        )
-      ,
-      new TabPane:
-        tabClosingPolicy = TabPane.TabClosingPolicy.Unavailable
-        styleClass += "card"
-        tabs = Seq(
-          tab("Status", statusNodes*),
-          tab("Device",
-            row("IP address", ipAddress),
-            row("MAC address", macAddress),
-            row("Module", module),
-            row("Firmware", firmware),
-            row("Device type", deviceType))
-        )
+    children = Seq(new VBox:
+      spacing = Gutter
+      styleClass += "card"
+      children = Seq(
+        new HBox:
+          spacing = Gutter
+          alignment = Pos.CenterLeft
+          children = Seq(
+            new StackPane:
+              minWidth = 72
+              minHeight = 72
+              children = Seq(swatch)
+            ,
+            new StackPane:
+              alignment = Pos.CenterLeft
+              hgrow = Priority.Always
+              children = Seq(title)
+            ,
+            new VBox:
+              alignment = Pos.Center
+              padding = Insets(6, 0, 6, 0)
+              children = Seq(
+                badge,
+                toggle,
+                new Region:
+                  minHeight = 10
+                  vgrow = Priority.Always
+                ,
+                new HBox:
+                  spacing = 2
+                  alignment = Pos.BottomCenter
+                  children = signalBars
+              )
+          )
+        ,
+        new Region:
+          minHeight = 1
+          maxHeight = 1
+          styleClass += "divider"
+        ,
+        column(statusNodes*)
+      )
     )
 
   fitToWidth = true
-  styleClass += "light-view"
-  stylesheets += Stylesheet
+  styleClass ++= Seq(Theme.StyleClass, "light-view")
+  stylesheets ++= Seq(Theme.Stylesheet, Stylesheet)
   content = new StackPane:
     alignment = Pos.TopCenter
     children = Seq(placeholder, details)
-  light.onChange((_, _, current) => show(current))
-  name.onChange((_, _, _) => show(light.value))
-  show(initialLight)
+  light.onChange((_, previous, current) => show(current, previous.map(_.macAddress) != current.map(_.macAddress)))
+  name.onChange((_, _, _) => show(light.value, switched = false))
+  show(initialLight, switched = true)
 
   /**
    * Updates this view to show a light.
    *
-   * @param current The light to show, if any.
+   * @param current  The light to show, if any.
+   * @param switched Whether this view has switched to a different light, rather than updated the same one.
    */
-  private def show(current: Option[Light]): Unit =
+  private def show(current: Option[Light], switched: Boolean): Unit =
     placeholder.visible = current.isEmpty
     details.visible = current.isDefined
     current.foreach: shown =>
-      val mac = shown.macAddress.toUpperCase.grouped(2).mkString(":")
-      title.text = name.value.getOrElse(mac)
-      macAddress.text = mac
-      showStatus(shown.status)
+      title.text = name.value.getOrElse(Theme.display(shown.macAddress))
+      showStatus(shown.status, switched)
       showSignal(shown.signal)
-      showField(ipAddress, shown.ipAddress)
-      showField(module, shown.module)
-      showField(firmware, shown.firmware)
-      showField(deviceType, shown.device)
 
   /**
    * Asks for the light being shown to be switched to the opposite of its current state, if that state is known.
@@ -262,16 +266,22 @@ class LightView(
         changes(shown.macAddress, Update.Enabled(!status.isInstanceOf[Status.Enabled]))
 
   /**
-   * Updates the toggle or badge, the swatch and the status tab to show the status of a light.
+   * Updates the toggle or badge, the swatch and the status to show the status of a light.
    *
-   * @param status The status of the light, if known.
+   * The temperature, the speed of a dynamic scene and the color editor show the light's values, if it has them. A
+   * meter whose value the light doesn't have is cleared, while the color editor shows plain white when switching to a
+   * light that doesn't have a custom color. The scene button of the light's scene, if it has one, appears pressed.
+   * When switching to a light that is on, the mode tab that shows its status is selected.
+   *
+   * @param status   The status of the light, if known.
+   * @param switched Whether this view has switched to a different light, rather than updated the same one.
    */
-  private def showStatus(status: Option[Status]): Unit =
+  private def showStatus(status: Option[Status], switched: Boolean): Unit =
+    val on = status.exists(_.isInstanceOf[Status.Enabled])
     swatch.fill = fill(status)
     glow.color = shine(status)
-    swatch.effect.value = if status.exists(_.isInstanceOf[Status.Enabled]) then glow.delegate else null
+    swatch.effect.value = if on then glow.delegate else null
     swatch.styleClass = "swatch" +: Option.when(status.isEmpty)("swatch-unknown").toSeq
-    val on = status.exists(_.isInstanceOf[Status.Enabled])
     badge.visible = status.isEmpty
     toggle.visible = status.isDefined
     toggle.alignment = if on then Pos.CenterRight else Pos.CenterLeft
@@ -284,37 +294,26 @@ class LightView(
         note.text = "This light is switched off."
         display(note)
       case Some(enabled: Status.Enabled) =>
-        brightness.show(fraction(enabled.brightness, Brightness.Dimmest, Brightness.Brightest), s"${enabled.brightness}%")
-        enabled match
+        brightness.show(fraction(enabled.brightness, Brightness.Dimmest, Brightness.Brightest), enabled.brightness.toString, "%")
+        temperature.clear()
+        speed.clear()
+        if switched then colorEditor.reset()
+        val (tab, active) = enabled match
           case Status.White(kelvin, _) =>
-            mode.text = "White"
-            temperature.show(fraction(kelvin, Temperature.Warmest, Temperature.Coolest), s"$kelvin K")
-            display(modeRow, temperatureRow, brightnessRow)
+            temperature.show(fraction(kelvin, Temperature.Warmest, Temperature.Coolest), kelvin.toString, "K")
+            (whiteTab, None)
           case Status.Custom(color, _) =>
-            mode.text = "Color"
-            chip.style = s"-fx-background-color: ${hexOf(blend(color))};"
-            hex.text = f"#${color.red}%02X${color.green}%02X${color.blue}%02X"
-            components.text = s"R ${color.red}  G ${color.green}  B ${color.blue}  C ${color.cool}  W ${color.warm}"
-            display(modeRow, colorRow, brightnessRow)
+            colorEditor.show(color)
+            (colorTab, None)
           case Status.Defined.Static(scene, _) =>
-            mode.text = "Scene"
-            showScene(scene)
-            display(modeRow, sceneRow, brightnessRow)
+            (staticTab, Some(scene))
           case Status.Defined.Dynamic(scene, sceneSpeed, _) =>
-            mode.text = "Scene"
-            showScene(scene)
             speed.show(fraction(sceneSpeed, Speed.Slowest, Speed.Fastest), sceneSpeed.toString)
-            display(modeRow, sceneRow, speedRow, brightnessRow)
-
-  /**
-   * Updates the scene row to show a scene.
-   *
-   * @param scene The scene to show.
-   */
-  private def showScene(scene: Scene): Unit =
-    sceneName.text = scene.name
-    sceneKind.text = if scene.isStatic then "Static" else "Dynamic"
-    sceneKind.styleClass = Seq("pill", if scene.isStatic then "pill-static" else "pill-dynamic")
+            (dynamicTab, Some(scene))
+        sceneButtons.foreach: (scene, button) =>
+          button.styleClass = "scene-button" +: Option.when(active.contains(scene))("scene-button-active").toSeq
+        if switched then modeTabs.select(tab)
+        display(brightnessRow, modes)
 
   /**
    * Updates the signal bars to show a signal strength.
@@ -331,17 +330,7 @@ class LightView(
       bar.styleClass = Seq("signal-bar", if index < strength then lit else "signal-off")
 
   /**
-   * Updates a device field to show a value, or that the value is unknown.
-   *
-   * @param field The label of the field.
-   * @param value The value of the field, if known.
-   */
-  private def showField(field: Label, value: Option[Any]): Unit =
-    field.text = value.fold("Unknown")(_.toString)
-    field.styleClass = Seq(if value.isDefined then "field-value" else "field-missing")
-
-  /**
-   * Shows only the specified nodes of the status tab.
+   * Shows only the specified nodes of the status.
    *
    * @param shown The nodes to show.
    */
@@ -356,20 +345,19 @@ object LightView:
   /** The stylesheet that styles light views. */
   private val Stylesheet = getClass.getResource("LightView.css").toExternalForm
 
+  /** The path of the light bulb icon shown on scene buttons, read from its SVG file. */
+  private val LightbulbPath: String =
+    Using.resource(Source.fromURL(getClass.getResource("material-symbols-light--lightbulb-2.svg"), "UTF-8")): source =>
+      """\sd="([^"]+)"""".r.findFirstMatchIn(source.mkString).fold("")(_.group(1))
+
   /** The color of a light that is reachable but switched off. */
   private val OffColor = Paint.rgb(58, 62, 70)
 
   /** The colors a dynamic scene is drawn with. */
   private val DynamicColors = List(Paint.web("#ff7eb3"), Paint.web("#7afcff"), Paint.web("#feff9c"))
 
-  /** The cool white component of custom colors. */
-  private val CoolWhite = (201, 226, 255)
-
-  /** The warm white component of custom colors. */
-  private val WarmWhite = (255, 147, 44)
-
   /**
-   * A bar that shows a value within its range, followed by a caption.
+   * A bar that shows a value within its range, followed by a caption, with room above and below it.
    *
    * @param variant The style class that colors the bar.
    */
@@ -381,13 +369,26 @@ object LightView:
       hgrow = Priority.Always
       styleClass ++= Seq("meter", variant)
 
-    /** The caption that describes the value. */
-    private val caption = new Label:
-      prefWidth = 64
-      minWidth = Region.UsePrefSize
+    /** The number that describes the value. */
+    private val number = new Label:
       styleClass += "field-value"
 
-    spacing = 12
+    /**
+     * The unit of the number, which is not bold: the bold "%" of the system font is drawn cut off on the right.
+     */
+    private val unit = new Label:
+      styleClass += "meter-unit"
+
+    /** The caption that describes the value: its number followed by its unit. */
+    private val caption = new HBox:
+      spacing = 2
+      prefWidth = 64
+      minWidth = Region.UsePrefSize
+      alignment = Pos.BaselineLeft
+      children = Seq(number, unit)
+
+    spacing = Theme.Spacing
+    padding = Insets(10, 0, 10, 0)
     alignment = Pos.CenterLeft
     children = Seq(bar, caption)
 
@@ -395,37 +396,32 @@ object LightView:
      * Shows a value.
      *
      * @param position The position of the value within its range, from 0 to 1.
-     * @param text     The text that describes the value.
+     * @param amount   The number that describes the value.
+     * @param units    The unit of the number, if it has one.
      */
-    def show(position: Double, text: String): Unit =
+    def show(position: Double, amount: String, units: String = ""): Unit =
+      disable = false
       bar.progress = position
-      caption.text = text
+      number.text = amount
+      unit.text = units
+
+    /** Shows that there is no value, by emptying and dimming the bar. */
+    def clear(): Unit =
+      disable = true
+      bar.progress = 0
+      number.text = "—"
+      unit.text = ""
 
   /**
-   * Creates a label with a style class.
+   * Stacks sections in a column, separated by the gutter.
    *
-   * @param styleName The style class of the label.
-   * @param text      The initial text of the label.
-   * @return The label.
+   * @param nodes The sections to stack.
+   * @return The column of sections.
    */
-  private def styled(styleName: String, text: String = ""): Label =
-    new Label(text):
-      styleClass += styleName
-
-  /**
-   * Creates a tab that lists rows.
-   *
-   * @param heading The heading of the tab.
-   * @param rows    The rows of the tab.
-   * @return The tab.
-   */
-  private def tab(heading: String, rows: Node*): Tab =
-    new Tab:
-      text = heading
-      content = new VBox:
-        spacing = 10
-        styleClass += "tab-body"
-        children = rows
+  private def column(nodes: Node*): VBox =
+    new VBox:
+      spacing = Theme.Gutter
+      children = nodes
 
   /**
    * Creates a row that labels a value, which is removed from the layout while it is hidden.
@@ -436,13 +432,13 @@ object LightView:
    */
   private def row(name: String, value: Node): HBox =
     new HBox:
-      spacing = 24
+      spacing = Theme.Gutter
       alignment = Pos.CenterLeft
       managed <== visible
       children = Seq(
         new Label(name):
-          minWidth = 110
-          prefWidth = 110
+          minWidth = Theme.LabelWidth
+          prefWidth = Theme.LabelWidth
           styleClass += "field-label"
         ,
         value
@@ -450,16 +446,38 @@ object LightView:
       HBox.setHgrow(value, Priority.Always)
 
   /**
-   * Lays out nodes side by side.
+   * Lays out scene buttons in a grid of equally sized cells that wraps to the available width.
    *
-   * @param nodes The nodes to lay out.
-   * @return The line of nodes.
+   * @param buttons The scene buttons, in order.
+   * @return The grid.
    */
-  private def side(nodes: Node*): HBox =
-    new HBox:
-      spacing = 10
-      alignment = Pos.CenterLeft
-      children = nodes
+  private def sceneGrid(buttons: Seq[Button]): TilePane =
+    new TilePane:
+      hgap = Theme.Spacing
+      vgap = Theme.Spacing
+      prefTileWidth = 92
+      prefTileHeight = 92
+      prefColumns = 5
+      children = buttons
+
+  /**
+   * Creates a button that shows a scene with the light bulb icon above its name. It does nothing when pressed.
+   *
+   * @param scene The scene to show.
+   * @return The button.
+   */
+  private def sceneButton(scene: Scene): Button =
+    new Button(scene.name):
+      graphic = new SVGPath:
+        content = LightbulbPath
+        styleClass += "scene-icon"
+      contentDisplay = ContentDisplay.Top
+      wrapText = true
+      alignment = Pos.Center
+      textAlignment = TextAlignment.Center
+      maxWidth = Double.MaxValue
+      maxHeight = Double.MaxValue
+      styleClass = Seq("scene-button")
 
   /**
    * Returns the position of a value within a range.
@@ -480,7 +498,7 @@ object LightView:
    */
   private def shine(status: Option[Status]): Paint = status match
     case Some(Status.White(temperature, _)) => kelvin(temperature)
-    case Some(Status.Custom(color, _)) => blend(color)
+    case Some(Status.Custom(color, _)) => Theme.blend(color.red, color.green, color.blue, color.cool, color.warm)
     case Some(_: Status.Defined.Static) => kelvin(Temperature.Medium)
     case Some(_: Status.Defined.Dynamic) => DynamicColors.head
     case _ => Paint.Transparent
@@ -512,40 +530,4 @@ object LightView:
       if t <= 66 then 99.4708025861 * math.log(t) - 161.1195681661
       else 288.1221695283 * math.pow(t - 60, -0.0755148492)
     val blue = if t >= 66 then 255.0 else if t <= 19 then 0.0 else 138.5177312231 * math.log(t - 10) - 305.0447927307
-    rgb(red, green, blue)
-
-  /**
-   * Approximates the color of a custom color, including its white components.
-   *
-   * @param color The custom color.
-   * @return The approximate color of the light.
-   */
-  private def blend(color: Color): Paint =
-    def channel(base: Int, cool: Int, warm: Int): Double =
-      base + color.cool * cool / 255.0 + color.warm * warm / 255.0
-    rgb(
-      channel(color.red, CoolWhite._1, WarmWhite._1),
-      channel(color.green, CoolWhite._2, WarmWhite._2),
-      channel(color.blue, CoolWhite._3, WarmWhite._3)
-    )
-
-  /**
-   * Creates an opaque color from channels that may be out of range.
-   *
-   * @param red   The red channel.
-   * @param green The green channel.
-   * @param blue  The blue channel.
-   * @return The color with each channel clamped to 0 - 255.
-   */
-  private def rgb(red: Double, green: Double, blue: Double): Paint =
-    def clamp(channel: Double): Int = channel.round.toInt.max(0).min(255)
-    Paint.rgb(clamp(red), clamp(green), clamp(blue))
-
-  /**
-   * Formats a color as a CSS hex color.
-   *
-   * @param color The color to format.
-   * @return The CSS hex color.
-   */
-  private def hexOf(color: Paint): String =
-    f"#${(color.red * 255).round}%02x${(color.green * 255).round}%02x${(color.blue * 255).round}%02x"
+    Theme.rgb(red, green, blue)

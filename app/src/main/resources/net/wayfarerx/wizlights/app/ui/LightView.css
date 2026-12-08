@@ -1,18 +1,10 @@
 /*
- * Styles for the light view.
+ * Styles for the light view. The color tokens and field styles come from Theme.css.
  */
 
 .light-view {
-    -wl-background: #f3f4f7;
-    -wl-surface: #ffffff;
-    -wl-border: #e2e5eb;
-    -wl-text: #1d2129;
-    -wl-muted: #6b7280;
-    -wl-faint: #9aa1ad;
-    -wl-accent: #4f6bed;
     -fx-background-color: -wl-background;
     -fx-background: -wl-background;
-    -fx-font-family: "System";
 }
 
 .light-view > .viewport {
@@ -34,79 +26,34 @@
     -fx-text-fill: -wl-text;
 }
 
-.light-view .tab-pane.card {
-    -fx-padding: 0;
-}
-
-.light-view .tab-pane > .tab-header-area {
-    -fx-padding: 8 16 0 16;
-}
-
-.light-view .tab-pane > .tab-header-area > .headers-region > .tab {
-    -fx-background-color: transparent;
-    -fx-background-insets: 0;
-    -fx-border-color: transparent;
-    -fx-border-width: 0 0 2 0;
-    -fx-padding: 6 6 6 6;
-}
-
-/*noinspection CssInvalidPseudoSelector*/
-.light-view .tab-pane > .tab-header-area > .headers-region > .tab:selected {
-    -fx-border-color: -wl-accent;
-}
-
-.light-view .tab-pane > .tab-header-area > .headers-region > .tab .tab-label {
-    -fx-font-size: 12px;
-    -fx-font-weight: bold;
-    -fx-text-fill: -wl-faint;
-}
-
-/*noinspection CssInvalidPseudoSelector*/
-.light-view .tab-pane > .tab-header-area > .headers-region > .tab:selected .tab-label {
-    -fx-text-fill: -wl-text;
-}
-
-/*noinspection CssInvalidPseudoSelector*/
-.light-view .tab-pane > .tab-header-area > .headers-region > .tab:selected .focus-indicator {
-    -fx-border-color: transparent;
-}
-
-.light-view .tab-pane > .tab-header-area > .tab-header-background {
-    -fx-background-color: transparent;
+.light-view .tab-bar {
     -fx-border-color: -wl-border;
     -fx-border-width: 0 0 1 0;
 }
 
-.light-view .tab-pane > .tab-content-area {
+.light-view .tab-button {
     -fx-background-color: transparent;
-    -fx-padding: 0;
-}
-
-.light-view .tab-body {
-    -fx-padding: 20;
-}
-
-.light-view .field-label {
-    -fx-font-size: 13px;
+    -fx-background-insets: 0;
+    -fx-border-color: transparent;
+    -fx-border-width: 0 0 3 0;
+    -fx-padding: 10 12 10 12;
+    -fx-font-size: 14px;
+    -fx-font-weight: bold;
     -fx-text-fill: -wl-muted;
 }
 
-.light-view .field-value {
-    -fx-font-size: 13px;
-    -fx-font-weight: bold;
+.light-view .tab-button:hover {
     -fx-text-fill: -wl-text;
 }
 
-.light-view .field-detail {
-    -fx-font-size: 12px;
-    -fx-text-fill: -wl-faint;
+/*noinspection CssInvalidPseudoSelector*/
+.light-view .tab-button:selected {
+    -fx-border-color: -wl-accent;
+    -fx-text-fill: -wl-text;
 }
 
-.light-view .field-missing {
-    -fx-font-size: 13px;
-    -fx-font-weight: normal;
-    -fx-text-fill: -wl-faint;
-    -fx-font-style: italic;
+.light-view .divider {
+    -fx-background-color: -wl-border;
 }
 
 .light-view .note {
@@ -160,30 +107,98 @@
     -fx-stroke-dash-array: 6 5;
 }
 
-.light-view .chip {
-    -fx-background-radius: 4;
-    -fx-border-color: rgba(0, 0, 0, 0.12);
-    -fx-border-radius: 4;
+.light-view .scene-button {
+    -fx-background-color: -wl-surface;
+    -fx-background-radius: 8;
+    -fx-border-color: -wl-border;
+    -fx-border-radius: 8;
+    -fx-padding: 8 4 8 4;
+    -fx-font-size: 12px;
+    -fx-text-fill: -wl-text;
 }
 
-.light-view .pill {
-    -fx-font-size: 11px;
-    -fx-padding: 2 8 2 8;
-    -fx-background-radius: 999;
+.light-view .scene-button:hover {
+    -fx-background-color: #f7f8fa;
 }
 
-.light-view .pill-static {
+.light-view .scene-button-active,
+.light-view .scene-button-active:hover {
     -fx-background-color: #eef1fd;
+    -fx-border-color: -wl-accent;
     -fx-text-fill: -wl-accent;
+    -fx-font-weight: bold;
 }
 
-.light-view .pill-dynamic {
-    -fx-background-color: #fdeef6;
-    -fx-text-fill: #c0267a;
+/*noinspection CssUnknownProperty*/
+.light-view .scene-icon {
+    -fx-fill: -wl-muted;
+}
+
+/*noinspection CssUnknownProperty*/
+.light-view .scene-button-active .scene-icon {
+    -fx-fill: -wl-accent;
+}
+
+.light-view .color-preview {
+    -fx-background-radius: 8;
+    -fx-border-color: rgba(0, 0, 0, 0.12);
+    -fx-border-radius: 8;
+}
+
+/* The marker is filled with the picked color in code. Its white ring and dark halo keep it visible on any hue. */
+/*noinspection CssUnknownProperty*/
+.light-view .color-marker {
+    -fx-stroke: #ffffff;
+    -fx-stroke-width: 3;
+    -fx-effect: dropshadow(gaussian, rgba(16, 24, 40, 0.7), 6, 0.35, 0, 1);
+}
+
+.light-view .color-slider > .track {
+    -fx-pref-height: 8;
+    -fx-background-insets: 0;
+    -fx-background-radius: 4;
+}
+
+.light-view .color-slider-red > .track {
+    -fx-background-color: linear-gradient(to right, #000000, #ff0000);
+}
+
+.light-view .color-slider-green > .track {
+    -fx-background-color: linear-gradient(to right, #000000, #00ff00);
+}
+
+.light-view .color-slider-blue > .track {
+    -fx-background-color: linear-gradient(to right, #000000, #0000ff);
+}
+
+.light-view .color-slider-cool > .track {
+    -fx-background-color: linear-gradient(to right, #000000, #c9e2ff);
+}
+
+.light-view .color-slider-warm > .track {
+    -fx-background-color: linear-gradient(to right, #000000, #ff932c);
+}
+
+.light-view .color-slider > .thumb {
+    -fx-background-color: rgba(16, 24, 40, 0.45), #ffffff;
+    -fx-background-insets: 0, 1.5;
+    -fx-background-radius: 999;
+    -fx-padding: 9;
+    -fx-effect: dropshadow(gaussian, rgba(16, 24, 40, 0.4), 5, 0, 0, 1);
+}
+
+.light-view .color-slider:hover > .thumb {
+    -fx-background-color: rgba(16, 24, 40, 0.65), #ffffff;
+}
+
+/*noinspection CssInvalidPseudoSelector*/
+.light-view .color-slider:pressed > .thumb {
+    -fx-background-color: -wl-accent, #ffffff;
+    -fx-background-insets: 0, 2;
 }
 
 .light-view .meter {
-    -fx-pref-height: 8;
+    -fx-pref-height: 10;
 }
 
 .light-view .meter > .track {
@@ -195,7 +210,12 @@
 .light-view .meter > .bar {
     -fx-background-insets: 0;
     -fx-background-radius: 999;
-    -fx-padding: 4;
+    -fx-padding: 5;
+}
+
+.light-view .meter-unit {
+    -fx-font-size: 13px;
+    -fx-text-fill: -wl-muted;
 }
 
 .light-view .meter-default > .bar {
