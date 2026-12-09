@@ -22,18 +22,20 @@ import scala.io.Source
 import scala.util.Using
 
 import javafx.animation.PauseTransition
+import javafx.scene.input.MouseEvent
 import javafx.util.Duration as FxDuration
 
 import scalafx.beans.property.ObjectProperty
 import scalafx.geometry.{Insets, Pos}
 import scalafx.scene.{Cursor, Node}
-import scalafx.scene.control.{Button, ContentDisplay, Label, ScrollPane, Slider}
+import scalafx.scene.control.{Button, ContentDisplay, Label, ScrollPane, Slider, Tooltip}
 import scalafx.scene.effect.DropShadow
-import scalafx.scene.input.MouseButton
+import scalafx.scene.input.{KeyCode, MouseButton}
 import scalafx.scene.layout.{HBox, Priority, Region, StackPane, TilePane, VBox}
 import scalafx.scene.paint.{Color as Paint, CycleMethod, LinearGradient, Stop}
 import scalafx.scene.shape.Circle
 import scalafx.scene.text.TextAlignment
+import scalafx.stage.{Modality, Stage}
 
 import model.{Brightness, Color, Light, MacAddress, Scene, Signal, Speed, Status, Temperature, Update}
 
@@ -42,7 +44,9 @@ import model.{Brightness, Color, Light, MacAddress, Scene, Signal, Speed, Status
  *
  * The view's nodes are built once. The light being shown is held in the [[light]] property and its name in the
  * [[name]] property. Either can be set directly or bound to another property, and the nodes are updated in place
- * whenever they change. A named light is titled with its name, otherwise with its MAC address. The light's status is
+ * whenever they change. A named light is titled with its name, otherwise with its MAC address. Double-clicking the
+ * swatch or the title opens the light's [[DeviceView]] in a dialog, which must be closed before the window behind it
+ * can be used again. The light's status is
  * shown in the same card, below the title and separated from it by a divider. Its device fields are shown elsewhere,
  * by a [[DeviceView]].
  *
@@ -220,11 +224,15 @@ class LightView(
               minWidth = 72
               minHeight = 72
               children = Seq(swatch)
+              onMouseClicked = openDevice
+              Tooltip.install(this, Tooltip(DeviceHint))
             ,
             new StackPane:
               alignment = Pos.CenterLeft
               hgrow = Priority.Always
               children = Seq(title)
+              title.onMouseClicked = openDevice
+              Tooltip.install(title, Tooltip(DeviceHint))
             ,
             new VBox:
               alignment = Pos.Center
@@ -276,6 +284,38 @@ class LightView(
       title.text = name.value.getOrElse(Theme.display(shown.macAddress))
       showStatus(shown.status, switched)
       showSignal(shown.signal)
+
+  /**
+   * Opens the device dialog on a double click with the primary button.
+   *
+   * @param event The mouse click.
+   */
+  private def openDevice(event: MouseEvent): Unit =
+    if event.getButton == MouseButton.Primary.delegate && event.getClickCount == 2 then showDevice()
+
+  /**
+   * Shows the device fields of the light being shown in a dialog, if there is a light.
+   *
+   * The dialog is owned by the window this view is in, which it blocks until it is closed, and it follows the light
+   * while it is open. Pressing escape closes it.
+   */
+  private def showDevice(): Unit =
+    if light.value.isDefined then
+      val view = DeviceView(light.value)
+      view.light <== light
+      val dialog = new Stage
+      dialog.title = s"${title.text.value} — Device"
+      dialog.resizable = false
+      dialog.scene = new scalafx.scene.Scene(view)
+      dialog.scene.value.setOnKeyPressed(event => if event.getCode == KeyCode.Escape.delegate then dialog.hide())
+      Option(scene.value).flatMap(owner => Option(owner.getWindow)) match
+        case Some(owner) =>
+          dialog.initOwner(owner)
+          dialog.initModality(Modality.WindowModal)
+        case None =>
+          dialog.initModality(Modality.ApplicationModal)
+      dialog.onHidden = _ => view.light.unbind()
+      dialog.show()
 
   /**
    * Asks for the light being shown to be switched to the opposite of its current state, if that state is known.
@@ -468,6 +508,9 @@ object LightView:
 
   /** The color of a light that is reachable but switched off. */
   private val OffColor = Paint.rgb(58, 62, 70)
+
+  /** The tooltip of the parts of the view that open the device dialog. */
+  private val DeviceHint = "Double-click to see device details"
 
   /** How long the user must pause before a held-back change is sent. */
   private val QuietTime = java.time.Duration.ofMillis(150)
