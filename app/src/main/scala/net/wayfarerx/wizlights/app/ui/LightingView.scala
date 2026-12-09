@@ -43,11 +43,13 @@ import model.{Group, Light, MacAddress, Room}
  * light arrives and removed when their last light leaves, so none are ever empty. A light whose room or group changes
  * keeps its tree item, which is moved to its new place. A light without a room isn't shown.
  *
- * The light whose item is selected is held in [[selectedLight]], which follows both the selection and updates to that
- * light, and its name, if it has one, is held in [[selectedName]]. When a room or group is selected instead, every
- * light in it, including the lights in a room's groups, is held in [[selectedLights]] in the order they appear, and its
- * label in [[selectedGroupName]]. Moving items can disturb the selection, so the selected item is remembered before
- * each move and selected again afterward if it is still in the tree.
+ * When a single light is selected, it is held in [[selectedLight]], which follows both the selection and updates to
+ * that light, and its name, if it has one, is held in [[selectedName]]. When a single room or group is selected
+ * instead, every light in it, including the lights in a room's groups, is held in [[selectedLights]] in the order they
+ * appear, and its label in [[selectedGroupName]]. When several items are selected, every light they are or contain is
+ * held in [[selectedLights]], in the order they appear and with each light only once, and [[selectedGroupName]] says
+ * how many there are. Moving items can disturb the selection, so the selected items are remembered before each move
+ * and selected again afterward if they are still in the tree.
  *
  * Double-clicking the label of an item renames it. Double-clicking anywhere else on its row, such as the disclosure
  * arrow or the space after the label, expands or collapses it as usual. The view is only editable while a rename is in
@@ -100,28 +102,37 @@ class LightingView private (
   /** The writable side of [[selectedLight]]. */
   private val selected = ReadOnlyObjectWrapper[Option[Light]](this, "selectedLight", None)
 
-  /** The light whose item is selected, or none if nothing or a room or group is selected. */
+  /** The light whose item is the only one selected, or none if anything else is selected. */
   val selectedLight: ReadOnlyObjectProperty[Option[Light]] = selected.readOnlyProperty
 
   /** The writable side of [[selectedName]]. */
   private val selectedNaming = ReadOnlyObjectWrapper[Option[String]](this, "selectedName", None)
 
-  /** The name of the light whose item is selected, or none if it has no name or no light is selected. */
+  /** The name of the light whose item is the only one selected, or none if it has no name or it isn't selected. */
   val selectedName: ReadOnlyObjectProperty[Option[String]] = selectedNaming.readOnlyProperty
 
   /** The writable side of [[selectedLights]]. */
   private val selectedMembers = ReadOnlyObjectWrapper[Seq[Light]](this, "selectedLights", Seq.empty[Light])
 
-  /** Every light in the selected room or group, in the order they appear, or none if no room or group is selected. */
+  /**
+   * Every light in the only selected room or group, or in all of several selected items, in the order they appear and
+   * with each light only once. It is empty if nothing or only a light is selected.
+   */
   val selectedLights: ReadOnlyObjectProperty[Seq[Light]] = selectedMembers.readOnlyProperty
 
   /** The writable side of [[selectedGroupName]]. */
   private val selectedGroupLabel = ReadOnlyObjectWrapper[Option[String]](this, "selectedGroupName", None)
 
-  /** The label of the selected room or group, or none if no room or group is selected. */
+  /**
+   * The label of the only selected room or group, or how many lights several selected items hold. It is none if
+   * nothing or only a light is selected.
+   */
   val selectedGroupName: ReadOnlyObjectProperty[Option[String]] = selectedGroupLabel.readOnlyProperty
 
-  selectionModel().selectedItem.onChange((_, _, _) => refreshSelected())
+  /** Whether the selection is being restored after a move, during which its changes are ignored. */
+  private var restoring = false
+
+  selectionModel().selectedItems.onChange((_, _) => if !restoring then refreshSelected())
 
   /**
    * Places a light in the tree according to its room and group.
@@ -133,7 +144,7 @@ class LightingView private (
     node.light = light
     val target = light.room.map(Location(_, light.group))
     if node.location != target then
-      val remembered = Option(selectionModel().getSelectedItem)
+      val remembered = selectionModel().getSelectedItems.asScala.toList
       val previous = node.location
       previous.foreach(detach(node, _))
       target.foreach(attach(node, _))
@@ -144,22 +155,36 @@ class LightingView private (
 
   /**
    * Updates [[selectedLight]], [[selectedName]], [[selectedLights]] and [[selectedGroupName]] to match the selected
-   * item.
+   * items.
    *
    * Each is only set when its value changes, so a heartbeat that reports the same light again doesn't make the views
    * bound to them update.
    */
   private def refreshSelected(): Unit =
-    val node = Option(selectionModel().getSelectedItem).flatMap(nodes.get)
-    val item = node.collect { case light: LightNode => light }
+    val chosen = selectionModel().getSelectedItems.asScala.toSeq
+      .filter(_ != null)
+      .sortBy(delegate.getRow)
+      .flatMap(nodes.get)
+    val only = chosen match
+      case Seq(node) => Some(node)
+      case _ => None
+    val item = only.collect { case light: LightNode => light }
     val name = item.flatMap(light => names.get(light.key))
     if selectedNaming.value != name then selectedNaming.value = name
     val light = item.map(_.light)
     if selected.value != light then selected.value = light
-    val container = node.collect { case container: Container => container }
-    val members = container.fold(Seq.empty[Light])(found => lightsIn(found.delegate))
+    val (members, label) = only match
+      case Some(container: Container) => (lightsIn(container.delegate), Some(labelOf(container)))
+      case Some(_) => (Seq.empty[Light], None)
+      case None if chosen.isEmpty => (Seq.empty[Light], None)
+      case None =>
+        val found = chosen
+          .flatMap:
+            case light: LightNode => Seq(light.light)
+            case container => lightsIn(container.delegate)
+          .distinctBy(_.macAddress)
+        (found, Some(if found.sizeIs == 1 then "1 light selected" else s"${found.size} lights selected"))
     if selectedMembers.value != members then selectedMembers.value = members
-    val label = container.map(labelOf)
     if selectedGroupLabel.value != label then selectedGroupLabel.value = label
 
   /**
@@ -227,7 +252,7 @@ class LightingView private (
       val current = children.indexOf(node.delegate)
       val target = position(children.asScala.filter(_ ne node.delegate), node)
       if current != target then
-        val remembered = Option(selectionModel().getSelectedItem)
+        val remembered = selectionModel().getSelectedItems.asScala.toList
         children.remove(node.delegate)
         children.add(target, node.delegate)
         restore(remembered)
@@ -278,15 +303,23 @@ class LightingView private (
     case _ => 0
 
   /**
-   * Selects an item again after the tree has changed, or clears the selection if the item is no longer in the tree.
+   * Selects items again after the tree has changed, leaving out any that are no longer in the tree.
    *
-   * @param remembered The item that was selected before the change, if any.
+   * The selection is only rebuilt if it differs from the items that are still in the tree, and the changes made while
+   * rebuilding it are ignored, so callers refresh the selected lights once afterward.
+   *
+   * @param remembered The items that were selected before the change.
    */
-  private def restore(remembered: Option[jfxsc.TreeItem[String]]): Unit =
+  private def restore(remembered: List[jfxsc.TreeItem[String]]): Unit =
     val selection = selectionModel()
-    remembered.filter(isInTree) match
-      case Some(item) => if selection.getSelectedItem ne item then selection.select(item)
-      case None => selection.clearSelection()
+    val kept = remembered.filter(isInTree)
+    val current = selection.getSelectedItems.asScala.toList
+    if current.size != kept.size || current.zip(kept).exists(_ ne _) then
+      restoring = true
+      try
+        selection.clearSelection()
+        kept.foreach(selection.select)
+      finally restoring = false
 
   /**
    * Returns true if an item is in this tree.

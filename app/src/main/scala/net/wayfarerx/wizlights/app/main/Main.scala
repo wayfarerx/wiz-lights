@@ -158,9 +158,9 @@ object Main extends ZIOAppDefault:
    * Builds the main window, which shows the tree of lights on the left and the details of the selected light on the
    * right.
    *
-   * At most one item can be selected, and pressing escape clears the selection unless an item is being renamed. When a
-   * room or group is selected, its lights are shown together, so they can be controlled at once. Otherwise, the
-   * details show the selected light and its name, or a placeholder if nothing is selected. The tree keeps its
+   * Any number of items can be selected, and pressing escape clears the selection unless an item is being renamed.
+   * When a room or group, or several items, are selected, their lights are shown together, so they can be controlled
+   * at once. Otherwise, the details show the selected light and its name, or a placeholder if nothing is selected. The tree keeps its
    * selection as lights move within it.
    *
    * @param tree    The tree of lights to show.
@@ -168,7 +168,7 @@ object Main extends ZIOAppDefault:
    */
   private def mainWindow(tree: LightingView, changes: (MacAddress, Update) => Unit): Stage =
     tree.prefWidth = 250
-    tree.selectionModel().selectionMode = SelectionMode.Single
+    tree.selectionModel().selectionMode = SelectionMode.Multiple
     tree.onKeyPressed = event =>
       if event.code == KeyCode.Escape && tree.delegate.getEditingItem == null then tree.selectionModel().clearSelection()
 

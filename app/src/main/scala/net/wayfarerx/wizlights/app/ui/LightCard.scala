@@ -51,6 +51,7 @@ import model.{Brightness, Color, Light, MacAddress, Scene, Signal, Speed, Status
  * toggle shows on if any light is on, so it switches them all off, and then all on again. Any control the user uses
  * is applied to every light, which makes them agree.
  *
+ * The card shows each light only once, however many times it is given, so every change is sent to each light once.
  * Every change goes through a [[LightCard.Debouncer]] before it reaches `changes`, once for each light, so dragging a
  * slider sends a handful of updates to each light rather than one for every pixel it moves. The card is themed and
  * loads its own stylesheet, so it can be placed in any view.
@@ -71,7 +72,7 @@ final class LightCard(
   /** The filter every change the user makes goes through on its way to `changes`. */
   private val debouncer = Debouncer(changes)
 
-  /** The lights the card shows, in the order they were given. */
+  /** The lights the card shows, in the order they were first given, each only once. */
   private var lights: Seq[Light] = Seq.empty
 
   /** The glow around the swatch of lights that are on. */
@@ -247,16 +248,16 @@ final class LightCard(
    * Shows lights on the card.
    *
    * @param title    The heading of the card.
-   * @param shown    The lights to show and control, which must not be empty.
+   * @param shown    The lights to show and control, which must not be empty. Repeats of a light are ignored.
    * @param switched Whether the card has switched to different lights, rather than updated the same ones.
    */
   def show(title: String, shown: Seq[Light], switched: Boolean): Unit =
-    lights = shown
+    lights = shown.distinctBy(_.macAddress)
     heading.text = title
-    val single = shown.sizeIs == 1
+    val single = lights.sizeIs == 1
     signal.visible = single
-    if single then showSignal(shown.head.signal)
-    showStatus(shown.flatMap(_.status), single, switched)
+    if single then showSignal(lights.head.signal)
+    showStatus(lights.flatMap(_.status), single, switched)
 
   /**
    * Makes a node open whatever [[onOpen]] opens when it is double-clicked with the primary button, if anything.
