@@ -19,8 +19,10 @@ package ui
 
 import scala.jdk.CollectionConverters.*
 
+import scalafx.geometry.Pos
 import scalafx.scene.Node
 import scalafx.scene.control.Label
+import scalafx.scene.layout.VBox
 import scalafx.scene.paint.Color as Paint
 
 import model.MacAddress
@@ -38,6 +40,12 @@ private[ui] object Theme:
 
   /** The style class of a themed view, which the shared color tokens are defined on. */
   val StyleClass = "themed"
+
+  /** The style class of a scrolling view of details, which gives it the background that cards sit on. */
+  val DetailsStyleClass = "details-view"
+
+  /** The space around the content of a view of details. */
+  val Margin = 24.0
 
   /** The space between sections, which matches the padding of a card. */
   val Gutter = 20.0
@@ -64,6 +72,21 @@ private[ui] object Theme:
   def styled(styleName: String, text: String = ""): Label =
     new Label(text):
       styleClass += styleName
+
+  /**
+   * Creates the prompt a view of details shows when there is nothing to show, which is removed from the layout while
+   * it is hidden.
+   *
+   * @param title The title of the prompt.
+   * @param text  The text below the title.
+   * @return The prompt.
+   */
+  def placeholder(title: String, text: String): VBox =
+    new VBox:
+      alignment = Pos.Center
+      styleClass += "placeholder"
+      managed <== visible
+      children = Seq(styled("placeholder-title", title), styled("placeholder-text", text))
 
   /**
    * Replaces the style classes of a node, but only if they differ from the ones it has.

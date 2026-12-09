@@ -1,17 +1,8 @@
 /*
- * Styles for the light view. The color tokens and field styles come from Theme.css.
+ * Styles for the light card. The color tokens and field styles come from Theme.css.
  */
 
-.light-view {
-    -fx-background-color: -wl-background;
-    -fx-background: -wl-background;
-}
-
-.light-view > .viewport {
-    -fx-background-color: -wl-background;
-}
-
-.light-view .card {
+.light-card {
     -fx-background-color: -wl-surface;
     -fx-background-radius: 12;
     -fx-border-color: -wl-border;
@@ -20,18 +11,18 @@
     -fx-effect: dropshadow(gaussian, rgba(16, 24, 40, 0.06), 12, 0, 0, 2);
 }
 
-.light-view .title {
+.light-card .title {
     -fx-font-size: 22px;
     -fx-font-weight: bold;
     -fx-text-fill: -wl-text;
 }
 
-.light-view .tab-bar {
+.light-card .tab-bar {
     -fx-border-color: -wl-border;
     -fx-border-width: 0 0 1 0;
 }
 
-.light-view .tab-button {
+.light-card .tab-button {
     -fx-background-color: transparent;
     -fx-background-insets: 0;
     -fx-border-color: transparent;
@@ -42,78 +33,78 @@
     -fx-text-fill: -wl-muted;
 }
 
-.light-view .tab-button:hover {
+.light-card .tab-button:hover {
     -fx-text-fill: -wl-text;
 }
 
 /*noinspection CssInvalidPseudoSelector*/
-.light-view .tab-button:selected {
+.light-card .tab-button:selected {
     -fx-border-color: -wl-accent;
     -fx-text-fill: -wl-text;
 }
 
-.light-view .divider {
+.light-card .divider {
     -fx-background-color: -wl-border;
 }
 
-.light-view .note {
+.light-card .note {
     -fx-font-size: 13px;
     -fx-text-fill: -wl-muted;
 }
 
-.light-view .badge {
+.light-card .badge {
     -fx-font-size: 12px;
     -fx-font-weight: bold;
     -fx-padding: 4 12 4 12;
     -fx-background-radius: 999;
 }
 
-.light-view .badge-unreachable {
+.light-card .badge-unreachable {
     -fx-background-color: #fde8e8;
     -fx-text-fill: #b42318;
 }
 
-.light-view .toggle {
+.light-card .toggle {
     -fx-padding: 3;
     -fx-background-radius: 999;
     -fx-border-radius: 999;
     -fx-border-width: 1;
 }
 
-.light-view .toggle-on {
+.light-card .toggle-on {
     -fx-background-color: #30a46c;
     -fx-border-color: #2a9461;
 }
 
-.light-view .toggle-off {
+.light-card .toggle-off {
     -fx-background-color: #dfe2e8;
     -fx-border-color: #d3d7df;
 }
 
-.light-view .toggle-thumb {
+.light-card .toggle-thumb {
     -fx-background-color: #ffffff;
     -fx-background-radius: 999;
     -fx-effect: dropshadow(gaussian, rgba(16, 24, 40, 0.28), 3, 0, 0, 1);
 }
 
-.light-view .swatch {
+.light-card .swatch {
     -fx-stroke: rgba(0, 0, 0, 0.08);
     -fx-stroke-width: 1;
 }
 
-.light-view .swatch-unknown {
+.light-card .swatch-unknown {
     -fx-stroke: -wl-faint;
     -fx-stroke-width: 2;
     -fx-stroke-dash-array: 6 5;
 }
 
-.light-view .group-heading {
+.light-card .group-heading {
     -fx-font-size: 12px;
     -fx-font-weight: bold;
     -fx-text-fill: -wl-muted;
 }
 
-.light-view .scene-button {
+.light-card .scene-button {
     -fx-background-color: -wl-surface;
     -fx-background-radius: 8;
     -fx-border-color: -wl-border;
@@ -121,22 +112,22 @@
     -fx-padding: 0;
 }
 
-.light-view .scene-name {
+.light-card .scene-name {
     -fx-font-size: 12px;
     -fx-text-fill: -wl-text;
 }
 
-.light-view .scene-button:hover {
+.light-card .scene-button:hover {
     -fx-background-color: #f7f8fa;
 }
 
-.light-view .scene-button-active,
-.light-view .scene-button-active:hover {
+.light-card .scene-button-active,
+.light-card .scene-button-active:hover {
     -fx-background-color: #eef1fd;
     -fx-border-color: -wl-accent;
 }
 
-.light-view .scene-button-active .scene-name {
+.light-card .scene-button-active .scene-name {
     -fx-text-fill: -wl-accent;
     -fx-font-weight: bold;
 }
@@ -145,65 +136,65 @@
  * The icon is drawn as the shape of a region, so it scales to the region's size. Its scene's colors are set inline,
  * which overrides this fill. The faint shadow outlines pale colors, such as Snowy Sky's, against the white button.
  */
-.light-view .scene-icon {
+.light-card .scene-icon {
     -fx-background-color: -wl-muted;
     -fx-effect: dropshadow(gaussian, rgba(16, 24, 40, 0.35), 2, 0, 0, 0);
 }
 
 /*noinspection CssUnknownProperty*/
-.light-view .color-preview {
+.light-card .color-preview {
     -fx-stroke: rgba(0, 0, 0, 0.12);
     -fx-stroke-width: 1;
 }
 
 /* The marker is filled with the picked color in code. Its white ring and dark halo keep it visible on any hue. */
 /*noinspection CssUnknownProperty*/
-.light-view .color-marker {
+.light-card .color-marker {
     -fx-stroke: #ffffff;
     -fx-stroke-width: 3;
     -fx-effect: dropshadow(gaussian, rgba(16, 24, 40, 0.7), 6, 0.35, 0, 1);
 }
 
-.light-view .color-slider > .track {
+.light-card .color-slider > .track {
     -fx-pref-height: 8;
     -fx-background-insets: 0;
     -fx-background-radius: 4;
 }
 
-.light-view .color-slider-red > .track {
+.light-card .color-slider-red > .track {
     -fx-background-color: linear-gradient(to right, #000000, #ff0000);
 }
 
-.light-view .color-slider-green > .track {
+.light-card .color-slider-green > .track {
     -fx-background-color: linear-gradient(to right, #000000, #00ff00);
 }
 
-.light-view .color-slider-blue > .track {
+.light-card .color-slider-blue > .track {
     -fx-background-color: linear-gradient(to right, #000000, #0000ff);
 }
 
-.light-view .color-slider-cool > .track {
+.light-card .color-slider-cool > .track {
     -fx-background-color: linear-gradient(to right, #000000, #c9e2ff);
 }
 
-.light-view .color-slider-warm > .track {
+.light-card .color-slider-warm > .track {
     -fx-background-color: linear-gradient(to right, #000000, #ff932c);
 }
 
-.light-view .level-brightness > .track {
+.light-card .level-brightness > .track {
     -fx-background-color: linear-gradient(to right, #2b2f36, #fff4e0);
 }
 
-.light-view .level-temperature > .track {
+.light-card .level-temperature > .track {
     -fx-background-color: linear-gradient(to right, #ff9329, #fff4e5, #c9e2ff);
 }
 
 /* The accent is written out rather than looked up as -wl-accent, which CSS checkers reject inside a gradient. */
-.light-view .level-speed > .track {
+.light-card .level-speed > .track {
     -fx-background-color: linear-gradient(to right, #dfe2e8, #4f6bed);
 }
 
-.light-view .color-slider > .thumb {
+.light-card .color-slider > .thumb {
     -fx-background-color: rgba(16, 24, 40, 0.45), #ffffff;
     -fx-background-insets: 0, 1.5;
     -fx-background-radius: 999;
@@ -211,53 +202,37 @@
     -fx-effect: dropshadow(gaussian, rgba(16, 24, 40, 0.4), 5, 0, 0, 1);
 }
 
-.light-view .color-slider:hover > .thumb {
+.light-card .color-slider:hover > .thumb {
     -fx-background-color: rgba(16, 24, 40, 0.65), #ffffff;
 }
 
 /*noinspection CssInvalidPseudoSelector*/
-.light-view .color-slider:pressed > .thumb {
+.light-card .color-slider:pressed > .thumb {
     -fx-background-color: -wl-accent, #ffffff;
     -fx-background-insets: 0, 2;
 }
 
-.light-view .meter-unit {
+.light-card .meter-unit {
     -fx-font-size: 13px;
     -fx-text-fill: -wl-muted;
 }
 
-.light-view .signal-bar {
+.light-card .signal-bar {
     -fx-background-radius: 1;
 }
 
-.light-view .signal-good {
+.light-card .signal-good {
     -fx-background-color: #18794e;
 }
 
-.light-view .signal-fair {
+.light-card .signal-fair {
     -fx-background-color: #d98b06;
 }
 
-.light-view .signal-poor {
+.light-card .signal-poor {
     -fx-background-color: #b42318;
 }
 
-.light-view .signal-off {
+.light-card .signal-off {
     -fx-background-color: #dfe2e8;
-}
-
-.light-view .placeholder {
-    -fx-padding: 48;
-    -fx-spacing: 8;
-}
-
-.light-view .placeholder-title {
-    -fx-font-size: 18px;
-    -fx-font-weight: bold;
-    -fx-text-fill: -wl-muted;
-}
-
-.light-view .placeholder-text {
-    -fx-font-size: 13px;
-    -fx-text-fill: -wl-faint;
 }

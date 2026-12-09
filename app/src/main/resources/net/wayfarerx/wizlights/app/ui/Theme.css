@@ -30,3 +30,28 @@
     -fx-text-fill: -wl-faint;
     -fx-font-style: italic;
 }
+
+.details-view {
+    -fx-background-color: -wl-background;
+    -fx-background: -wl-background;
+}
+
+.details-view > .viewport {
+    -fx-background-color: -wl-background;
+}
+
+.details-view .placeholder {
+    -fx-padding: 48;
+    -fx-spacing: 8;
+}
+
+.details-view .placeholder-title {
+    -fx-font-size: 18px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -wl-muted;
+}
+
+.details-view .placeholder-text {
+    -fx-font-size: 13px;
+    -fx-text-fill: -wl-faint;
+}

@@ -44,8 +44,10 @@ import model.{Group, Light, MacAddress, Room}
  * keeps its tree item, which is moved to its new place. A light without a room isn't shown.
  *
  * The light whose item is selected is held in [[selectedLight]], which follows both the selection and updates to that
- * light, and its name, if it has one, is held in [[selectedName]]. Moving items can disturb the selection, so the
- * selected item is remembered before each move and selected again afterward if it is still in the tree.
+ * light, and its name, if it has one, is held in [[selectedName]]. When a room or group is selected instead, every
+ * light in it, including the lights in a room's groups, is held in [[selectedLights]] in the order they appear, and its
+ * label in [[selectedGroupName]]. Moving items can disturb the selection, so the selected item is remembered before
+ * each move and selected again afterward if it is still in the tree.
  *
  * Double-clicking the label of an item renames it. Double-clicking anywhere else on its row, such as the disclosure
  * arrow or the space after the label, expands or collapses it as usual. The view is only editable while a rename is in
@@ -107,6 +109,18 @@ class LightingView private (
   /** The name of the light whose item is selected, or none if it has no name or no light is selected. */
   val selectedName: ReadOnlyObjectProperty[Option[String]] = selectedNaming.readOnlyProperty
 
+  /** The writable side of [[selectedLights]]. */
+  private val selectedMembers = ReadOnlyObjectWrapper[Seq[Light]](this, "selectedLights", Seq.empty[Light])
+
+  /** Every light in the selected room or group, in the order they appear, or none if no room or group is selected. */
+  val selectedLights: ReadOnlyObjectProperty[Seq[Light]] = selectedMembers.readOnlyProperty
+
+  /** The writable side of [[selectedGroupName]]. */
+  private val selectedGroupLabel = ReadOnlyObjectWrapper[Option[String]](this, "selectedGroupName", None)
+
+  /** The label of the selected room or group, or none if no room or group is selected. */
+  val selectedGroupName: ReadOnlyObjectProperty[Option[String]] = selectedGroupLabel.readOnlyProperty
+
   selectionModel().selectedItem.onChange((_, _, _) => refreshSelected())
 
   /**
@@ -129,17 +143,36 @@ class LightingView private (
     refreshSelected()
 
   /**
-   * Updates [[selectedLight]] and [[selectedName]] to match the selected item.
+   * Updates [[selectedLight]], [[selectedName]], [[selectedLights]] and [[selectedGroupName]] to match the selected
+   * item.
    *
    * Each is only set when its value changes, so a heartbeat that reports the same light again doesn't make the views
    * bound to them update.
    */
   private def refreshSelected(): Unit =
-    val item = Option(selectionModel().getSelectedItem).flatMap(nodes.get).collect { case node: LightNode => node }
-    val name = item.flatMap(node => names.get(node.key))
+    val node = Option(selectionModel().getSelectedItem).flatMap(nodes.get)
+    val item = node.collect { case light: LightNode => light }
+    val name = item.flatMap(light => names.get(light.key))
     if selectedNaming.value != name then selectedNaming.value = name
     val light = item.map(_.light)
     if selected.value != light then selected.value = light
+    val container = node.collect { case container: Container => container }
+    val members = container.fold(Seq.empty[Light])(found => lightsIn(found.delegate))
+    if selectedMembers.value != members then selectedMembers.value = members
+    val label = container.map(labelOf)
+    if selectedGroupLabel.value != label then selectedGroupLabel.value = label
+
+  /**
+   * Returns every light under a tree item, in the order they appear.
+   *
+   * @param item The tree item to search.
+   * @return The lights under the item.
+   */
+  private def lightsIn(item: jfxsc.TreeItem[String]): Seq[Light] =
+    item.getChildren.asScala.toSeq.flatMap: child =>
+      nodes.get(child) match
+        case Some(light: LightNode) => Seq(light.light)
+        case _ => lightsIn(child)
 
   /**
    * Labels a new node and remembers it by its tree item.

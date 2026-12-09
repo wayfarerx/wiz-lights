@@ -26,7 +26,7 @@ import scalafx.application.Platform
 import scalafx.scene.Scene
 import scalafx.scene.control.SelectionMode
 import scalafx.scene.input.KeyCode
-import scalafx.scene.layout.BorderPane
+import scalafx.scene.layout.{BorderPane, StackPane}
 import scalafx.stage.Stage
 import zio.{Clock, Queue, RIO, Ref, Scope, Task, URIO, ZIO, ZIOAppDefault, ZLayer}
 import zio.stream.UStream
@@ -35,7 +35,7 @@ import backend.main.LightingLive
 import backend.network.NetworkLive
 import model.{Light, MacAddress, Update}
 import service.Lighting
-import ui.{LightView, LightingView}
+import ui.{LightView, LightingView, LightsView}
 
 /**
  * The entry point for the desktop application.
@@ -158,9 +158,10 @@ object Main extends ZIOAppDefault:
    * Builds the main window, which shows the tree of lights on the left and the details of the selected light on the
    * right.
    *
-   * At most one item can be selected, and pressing escape clears the selection unless an item is being renamed. The
-   * details show the selected light and its name, or a placeholder if nothing, a room or a group is selected. The tree
-   * keeps its selection as lights move within it.
+   * At most one item can be selected, and pressing escape clears the selection unless an item is being renamed. When a
+   * room or group is selected, its lights are shown together, so they can be controlled at once. Otherwise, the
+   * details show the selected light and its name, or a placeholder if nothing is selected. The tree keeps its
+   * selection as lights move within it.
    *
    * @param tree    The tree of lights to show.
    * @param changes Called on the JavaFX thread with each change the user makes to a light.
@@ -175,6 +176,12 @@ object Main extends ZIOAppDefault:
     tree.selectedName.onChange((_, _, selected) => details.name.value = selected)
     tree.selectedLight.onChange((_, _, selected) => details.light.value = selected)
 
+    val group = new LightsView(changes)
+    tree.selectedGroupName.onChange((_, _, selected) => group.name.value = selected)
+    tree.selectedLights.onChange((_, _, selected) => group.lights.value = selected)
+    group.visible <== group.lights =!= Seq.empty[model.Light]
+    details.visible <== !group.visible
+
     new Stage:
       title = "WiZ Lights"
       width = 1024
@@ -182,5 +189,6 @@ object Main extends ZIOAppDefault:
       scene = new Scene:
         root = new BorderPane:
           left = tree
-          center = details
+          center = new StackPane:
+            children = Seq(details, group)
 
