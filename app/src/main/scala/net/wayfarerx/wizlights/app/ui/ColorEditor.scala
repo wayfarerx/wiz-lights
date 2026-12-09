@@ -31,10 +31,16 @@ import model.Color
  *
  * It shows a wheel of every hue and saturation at full value, and a slider for each of the red, green, blue, cool white
  * and warm white channels, above which a preview shows the mixed color and its hex code. Picking a point on the wheel
- * sets the red, green and blue sliders, and moving those sliders moves the marker on the wheel. The editor keeps its
- * own parts in step, but does not yet report changes to anything else.
+ * sets the red, green and blue sliders, and moving those sliders moves the marker on the wheel.
+ *
+ * Each color the user picks or mixes is passed to `onChange`, and `onSettle` is called when they let go of the wheel
+ * or a slider. Colors shown with [[show]] or [[reset]] are not reported, and are ignored while the user is picking a
+ * color, so the light's reported state can't pull the editor out from under them.
+ *
+ * @param onChange Called with each color the user chooses.
+ * @param onSettle Called when the user lets go of the wheel or a slider.
  */
-final class ColorEditor extends HBox:
+final class ColorEditor(onChange: Color => Unit = _ => (), onSettle: () => Unit = () => ()) extends HBox:
 
   import ColorEditor.*
 
@@ -70,8 +76,13 @@ final class ColorEditor extends HBox:
     minHeight = WheelSize
     maxHeight = WheelSize
     children = Seq(new ImageView(Wheel), marker)
-    onMousePressed = event => pick(event.getX - MarkerReach, event.getY - MarkerReach)
+    onMousePressed = event =>
+      picking = true
+      pick(event.getX - MarkerReach, event.getY - MarkerReach)
     onMouseDragged = event => pick(event.getX - MarkerReach, event.getY - MarkerReach)
+    onMouseReleased = _ =>
+      picking = false
+      onSettle()
 
   /**
    * The preview of the mixed color, including its white channels. It is a shape, so its fill can be set directly
@@ -117,20 +128,53 @@ final class ColorEditor extends HBox:
   /** Whether several sliders are being moved at once, during which they don't each refresh the editor. */
   private var moving = false
 
-  sliders.foreach(_.value.onChange((_, _, _) => if !moving then refresh()))
+  /** Whether the editor is showing a color it was given, rather than one the user chose. */
+  private var showing = false
+
+  /** Whether the user is pressing on the wheel. */
+  private var picking = false
+
+  /** The color last reported to `onChange`, if any. */
+  private var reported: Option[Color] = None
+
+  sliders.foreach: slider =>
+    slider.value.onChange: (_, _, _) =>
+      if !moving then
+        refresh()
+        if !showing then report()
+    slider.valueChanging.onChange((_, _, changing) => if !changing then onSettle())
   refresh()
 
   /**
-   * Shows a color.
+   * Shows a color, unless the user is picking one.
    *
    * @param color The color to show.
    */
   def show(color: Color): Unit =
-    set(Seq(color.red, color.green, color.blue, color.cool, color.warm))
+    adopt(Seq(color.red, color.green, color.blue, color.cool, color.warm))
 
-  /** Shows plain white: full red, green and blue, and no cool or warm white. */
+  /** Shows plain white, unless the user is picking a color: full red, green and blue, and no cool or warm white. */
   def reset(): Unit =
-    set(Seq(MaxChannel, MaxChannel, MaxChannel, 0, 0))
+    adopt(Seq(MaxChannel, MaxChannel, MaxChannel, 0, 0))
+
+  /**
+   * Moves the sliders to channels the editor was given, without reporting them, unless the user is picking a color.
+   *
+   * @param channels The values of the channels, in the order of [[Channels]].
+   */
+  private def adopt(channels: Seq[Double]): Unit =
+    if !picking && !sliders.exists(_.valueChanging.value) then
+      showing = true
+      try set(channels)
+      finally showing = false
+      reported = None
+
+  /** Passes the color the sliders show to `onChange`, if it is valid and differs from the last one reported. */
+  private def report(): Unit =
+    val Seq(red, green, blue, cool, warm) = sliders.map(_.value.value.round.toInt): @unchecked
+    Color.from(red, green, blue, cool, warm).toOption.filterNot(reported.contains).foreach: color =>
+      reported = Some(color)
+      onChange(color)
 
   /**
    * Moves the sliders to channel values, starting with the first slider, then refreshes the editor once.
@@ -154,6 +198,7 @@ final class ColorEditor extends HBox:
     val dy = y - Radius
     val color = Paint.hsb(hueAt(dx, dy), math.hypot(dx, dy).min(Radius) / Radius, 1.0)
     set(Seq(color.red, color.green, color.blue).map(_ * MaxChannel))
+    report()
 
   /** Updates the values, the preview, the hex code and the marker to match the sliders, filling the marker with the color. */
   private def refresh(): Unit =

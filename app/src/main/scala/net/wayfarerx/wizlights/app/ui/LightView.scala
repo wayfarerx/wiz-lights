@@ -35,7 +35,7 @@ import scalafx.scene.paint.{Color as Paint, CycleMethod, LinearGradient, Stop}
 import scalafx.scene.shape.Circle
 import scalafx.scene.text.TextAlignment
 
-import model.{Brightness, Light, MacAddress, Scene, Signal, Speed, Status, Temperature, Update}
+import model.{Brightness, Color, Light, MacAddress, Scene, Signal, Speed, Status, Temperature, Update}
 
 /**
  * A view that displays all the information about a light.
@@ -46,8 +46,9 @@ import model.{Brightness, Light, MacAddress, Scene, Signal, Speed, Status, Tempe
  * shown in the same card, below the title and separated from it by a divider. Its device fields are shown elsewhere,
  * by a [[DeviceView]].
  *
- * The user can switch the light on and off and set its brightness, its color temperature and, while it shows a
- * dynamic scene, the scene's speed. Every change goes through a [[Debouncer]] before it
+ * The user can switch the light on and off, set its brightness, make it white at a color temperature, give it a
+ * custom color, choose a static or dynamic scene and, while it shows a dynamic scene, set the scene's speed. Choosing a
+ * mode on one tab resets the others right away, so only the chosen mode is ever shown as selected. Every change goes through a [[Debouncer]] before it
  * reaches `changes`, so dragging a slider sends a handful of updates rather than one for every pixel it moves.
  *
  * @param changes      The function to call when this view is changed by the user, only ever through the debouncer.
@@ -117,7 +118,7 @@ class LightView(
   /** The temperature of white light, which the user can drag to make the light white at that temperature. */
   private val temperature =
     Level(Temperature.Warmest, Temperature.Coolest, "K", step = 100, "level-temperature")(
-      change(Temperature.from(_).map(Update.Temperature(_))), debouncer.flush)
+      chooseTemperature, debouncer.flush)
 
   /** The speed of a dynamic scene, which the user can drag while the light shows one. */
   private val speed =
@@ -138,12 +139,16 @@ class LightView(
   /** The row that shows the brightness of a light that is on. */
   private val brightnessRow = row("Brightness", brightness)
 
-  /** Every scene button, by the scene it shows. */
+  /** Every scene button, by the scene it shows, each of which chooses its scene when pressed. */
   private val sceneButtons: Map[Scene, Button] =
-    (Scene.Static.values.toSeq ++ ShownDynamic).map(scene => scene -> sceneButton(scene)).toMap
+    (StaticGroups.flatMap(_._2) ++ ShownDynamic).map: scene =>
+      val button = sceneButton(scene)
+      button.onAction = _ => chooseScene(scene)
+      scene -> button
+    .toMap
 
-  /** The editor that shows a custom color. */
-  private val colorEditor = ColorEditor()
+  /** The editor that shows a custom color, and gives the light the colors the user picks. */
+  private val colorEditor = ColorEditor(chooseColor, debouncer.flush)
 
   /** The tab that shows white light. */
   private val whiteTab = TabBar.Tab("White")
@@ -283,25 +288,90 @@ class LightView(
         debouncer.submit(shown.macAddress, Update.Enabled(!status.isInstanceOf[Status.Enabled]))
 
   /**
+   * Makes the light being shown white at a temperature the user chose, and shows white light as its mode.
+   *
+   * @param kelvin The temperature the user chose.
+   */
+  private def chooseTemperature(kelvin: Int): Unit =
+    Temperature.from(kelvin).foreach: valid =>
+      submit(Update.Temperature(valid))
+      select(Selection.White(valid))
+
+  /**
+   * Gives the light being shown a color the user chose, and shows that custom color as its mode.
+   *
+   * @param color The color the user chose.
+   */
+  private def chooseColor(color: Color): Unit =
+    submit(Update.Color(color))
+    select(Selection.Custom(color))
+
+  /**
+   * Sets the light being shown to a scene the user chose, and shows that scene as its mode.
+   *
+   * A dynamic scene keeps the speed the speed slider shows, if it shows one, and otherwise runs at the speed the light
+   * chooses.
+   *
+   * @param scene The scene the user chose.
+   */
+  private def chooseScene(scene: Scene): Unit =
+    val update = scene match
+      case dynamic: Scene.Dynamic =>
+        speed.value.flatMap(Speed.from(_).toOption).fold(Update.Scene(dynamic))(Update.Dynamic(dynamic, _))
+      case static: Scene.Static => Update.Scene(static)
+    submit(update)
+    select(Selection.Chosen(scene))
+
+  /**
+   * Submits a change to the light being shown to the debouncer, if there is a light.
+   *
+   * @param update The change to make.
+   */
+  private def submit(update: Update): Unit =
+    light.value.foreach(shown => debouncer.submit(shown.macAddress, update))
+
+  /**
+   * Shows a mode as the only one selected, resetting the tabs of every other mode.
+   *
+   * White light shows its temperature, a custom color is shown in the color editor, and a scene's button is the only
+   * one that appears pressed. The tabs of the other modes are reset: the temperature shows no number, the color editor
+   * shows plain white and no scene button appears pressed. The speed slider is only enabled for a dynamic scene, and
+   * shows no number for any other mode. A slider or editor the user is dragging is left alone.
+   *
+   * @param selection The mode to show.
+   */
+  private def select(selection: Selection): Unit =
+    val scene = selection match
+      case Selection.Chosen(chosen) => Some(chosen)
+      case _ => None
+    selection match
+      case Selection.White(kelvin) => temperature.show(kelvin)
+      case _ => temperature.clear()
+    selection match
+      case Selection.Custom(color) => colorEditor.show(color)
+      case _ => colorEditor.reset()
+    val dynamic = scene.exists(_.isInstanceOf[Scene.Dynamic])
+    if !dynamic then speed.clear()
+    speed.disable = !dynamic
+    sceneButtons.foreach: (shown, button) =>
+      Theme.restyle(button, "scene-button" +: Option.when(scene.contains(shown))("scene-button-active").toSeq*)
+
+  /**
    * Returns a function that asks for the light being shown to be changed by the value a slider chose, if it is valid.
    *
    * @param update Makes the update for a chosen value, or explains why the value is invalid.
    * @return A function that submits the update for a chosen value to the debouncer.
    */
   private def change(update: Int => Either[String, Update]): Int => Unit = value =>
-    for
-      shown <- light.value
-      valid <- update(value).toOption
-    do debouncer.submit(shown.macAddress, valid)
+    update(value).foreach(submit)
 
   /**
    * Updates the toggle or badge, the swatch and the status to show the status of a light.
    *
-   * The temperature, the speed of a dynamic scene and the color editor show the light's values, if it has them. A
-   * slider whose value the light doesn't have keeps its position but shows no number, while the color editor shows
-   * plain white when switching to a light that doesn't have a custom color. The speed slider is only enabled while the
-   * light shows a dynamic scene, since speed means nothing to any other mode. The scene button of the light's scene,
-   * if it has one, appears pressed.
+   * The light's mode is shown with [[select]], so only that mode appears selected and the other tabs are reset. The
+   * speed of a dynamic scene is shown on the speed slider. While a change the user made is still held back by the
+   * debouncer, the parts of the status it will change are left as the user set them, so a report sent before the
+   * change was made can't undo what the user sees.
    *
    * The mode tab that shows the status is selected when switching to a light that is on, and when the light's mode
    * changes, such as from white light to a scene, or after it is switched on. Otherwise, the selected tab is left
@@ -333,27 +403,20 @@ class LightView(
         statusTab = None
         display(note)
       case Some(enabled: Status.Enabled) =>
-        brightness.show(enabled.brightness)
-        temperature.clear()
-        speed.clear()
-        speed.disable = !enabled.isInstanceOf[Status.Defined.Dynamic]
-        if switched then colorEditor.reset()
-        val (tab, active) = enabled match
-          case Status.White(kelvin, _) =>
-            temperature.show(kelvin)
-            (whiteTab, None)
-          case Status.Custom(color, _) =>
-            colorEditor.show(color)
-            (colorTab, None)
-          case Status.Defined.Static(scene, _) =>
-            (staticTab, Some(scene))
-          case Status.Defined.Dynamic(scene, sceneSpeed, _) =>
-            speed.show(sceneSpeed)
-            (dynamicTab, Some(scene))
-        sceneButtons.foreach: (scene, button) =>
-          Theme.restyle(button, "scene-button" +: Option.when(active.contains(scene))("scene-button-active").toSeq*)
-        if switched || !statusTab.contains(tab) then modeTabs.select(tab)
-        statusTab = Some(tab)
+        val held = light.value.map(_.macAddress).fold(Set.empty[Debouncer.Kind])(debouncer.held)
+        if !held(Debouncer.Kind.Brightness) then brightness.show(enabled.brightness)
+        if !held(Debouncer.Kind.Mode) then
+          val (tab, selection) = enabled match
+            case Status.White(kelvin, _) => (whiteTab, Selection.White(kelvin))
+            case Status.Custom(color, _) => (colorTab, Selection.Custom(color))
+            case Status.Defined.Static(scene, _) => (staticTab, Selection.Chosen(scene))
+            case Status.Defined.Dynamic(scene, _, _) => (dynamicTab, Selection.Chosen(scene))
+          select(selection)
+          if switched || !statusTab.contains(tab) then modeTabs.select(tab)
+          statusTab = Some(tab)
+        enabled match
+          case Status.Defined.Dynamic(_, sceneSpeed, _) if !held(Debouncer.Kind.Speed) => speed.show(sceneSpeed)
+          case _ =>
         display(brightnessRow, modes)
 
   /**
@@ -390,17 +453,15 @@ object LightView:
   private val IconPath = """\sd="([^"]+)"""".r
 
   /**
-   * The static scenes in the groups they are shown in, each with its heading. Any static scene that isn't listed is
-   * shown in a final "Other" group, so none is ever left out.
+   * The static scenes that have buttons, in the groups they are shown in, each with its heading and each in
+   * alphabetical order. Rhythm is left out: it follows the time of day rather than showing a scene of its own.
    */
   private val StaticGroups: Seq[(String, Seq[Scene.Static])] =
     import Scene.Static.*
-    val listed = Seq(
-      "White" -> Seq(WarmWhite, Daylight, CoolWhite),
+    Seq(
+      "White" -> Seq(White, WarmWhite, Daylight, CoolWhite),
       "Functional" -> Seq(NightLight, Cozy, TrueColors, Relax, Focus, TVTime, PlantGrowth)
-    )
-    val others = values.toSeq.filterNot(listed.flatMap(_._2).contains)
-    listed ++ Option.when(others.nonEmpty)("Other" -> others)
+    ).map((heading, scenes) => heading -> alphabetical(scenes))
 
   /** The space between the heading of a group of scenes and its buttons, less than the gutter between groups. */
   private val GroupSpacing = Theme.Spacing / 2
@@ -415,13 +476,23 @@ object LightView:
   private val LongestWait = java.time.Duration.ofMillis(400)
 
   /**
-   * The dynamic scenes that have buttons, in the order they are defined. The user scenes are left out: their colors and
+   * The dynamic scenes that have buttons, in alphabetical order. The user scenes are left out: their colors and
    * effects are whatever the user set up in the WiZ app, so a button couldn't show what they look like.
    */
   private val ShownDynamic: Seq[Scene.Dynamic] =
     import Scene.Dynamic.*
     val users = Set(User1, User2, User3, User4, User5, User6, User7, User8, User9, User10)
-    values.toSeq.filterNot(users)
+    alphabetical(values.toSeq.filterNot(users))
+
+  /**
+   * Sorts scenes by name, ignoring case.
+   *
+   * @tparam S The type of scene.
+   * @param scenes The scenes to sort.
+   * @return The scenes in alphabetical order.
+   */
+  private def alphabetical[S <: Scene](scenes: Seq[S]): Seq[S] =
+    scenes.sortBy(_.name.toLowerCase)
 
   /** The width and height of the square tile of a scene button. */
   private val TileSize = 104.0
@@ -508,6 +579,10 @@ object LightView:
         number.text = value.toString
         unit.text = units
 
+    /** Returns the value this level shows, or none if it shows a dash. */
+    def value: Option[Int] =
+      Option.when(current != Int.MinValue)(current)
+
     /** Shows that there is no value: the slider stays where it is, but the caption shows a dash. */
     def clear(): Unit =
       if !slider.valueChanging.value then
@@ -518,8 +593,9 @@ object LightView:
   /**
    * Holds back the changes the user makes until they pause, so a burst of changes sends only its last one.
    *
-   * Changes are kept per light and per kind of update, so a new brightness replaces a pending brightness but never a
-   * pending switch on or off. A pending change is sent once [[QuietTime]] has passed without another of its kind, or
+   * Changes are kept per light and per [[Debouncer.Kind]] of update, so a new brightness replaces a pending brightness
+   * but never a pending switch on or off. Temperatures, colors and scenes are all the same kind, the light's mode, so
+   * only the last mode the user chose is sent. A pending change is sent once [[QuietTime]] has passed without another of its kind, or
    * when [[LongestWait]] has passed since the first one held back, so a long drag still sends now and then and the
    * light follows it. [[flush]] sends every pending change at once. It runs on the JavaFX thread, like the view.
    *
@@ -528,7 +604,16 @@ object LightView:
   private final class Debouncer(send: (MacAddress, Update) => Unit):
 
     /** The changes that haven't been sent yet, by light and kind of update. */
-    private val pending = mutable.LinkedHashMap.empty[(MacAddress, Class[?]), Pending]
+    private val pending = mutable.LinkedHashMap.empty[(MacAddress, Debouncer.Kind), Pending]
+
+    /**
+     * Returns the kinds of change that are being held back for a light.
+     *
+     * @param macAddress The MAC address of the light.
+     * @return The kinds of change that haven't been sent to the light yet.
+     */
+    def held(macAddress: MacAddress): Set[Debouncer.Kind] =
+      pending.keysIterator.collect { case (`macAddress`, kind) => kind }.toSet
 
     /**
      * Holds back a change, replacing any pending change of the same kind to the same light.
@@ -537,7 +622,7 @@ object LightView:
      * @param update     The change to make.
      */
     def submit(macAddress: MacAddress, update: Update): Unit =
-      val key = (macAddress, update.getClass)
+      val key = (macAddress, Debouncer.Kind.of(update))
       pending.get(key) match
         case Some(held) =>
           held.update = update
@@ -557,10 +642,73 @@ object LightView:
      *
      * @param key The light and kind of update of the change.
      */
-    private def release(key: (MacAddress, Class[?])): Unit =
+    private def release(key: (MacAddress, Debouncer.Kind)): Unit =
       pending.remove(key).foreach: held =>
         held.timer.stop()
         send(key._1, held.update)
+
+  /**
+   * Definitions associated with debouncers.
+   */
+  private object Debouncer:
+
+    /** A kind of change, of which at most one is held back per light. */
+    enum Kind:
+
+      /** Switching the light on or off. */
+      case Power
+
+      /** Setting the brightness. */
+      case Brightness
+
+      /** Setting the speed of a dynamic scene. */
+      case Speed
+
+      /** Setting the mode: white light, a custom color, a scene or a whole status. */
+      case Mode
+
+    /**
+     * Definitions associated with kinds of change.
+     */
+    object Kind:
+
+      /**
+       * Returns the kind of an update.
+       *
+       * @param update The update.
+       * @return The kind of the update.
+       */
+      def of(update: Update): Kind = update match
+        case _: Update.Enabled => Power
+        case _: Update.Brightness => Brightness
+        case _: Update.Speed => Speed
+        case _: (Update.Temperature | Update.Color | Update.Scene | Update.Dynamic | Update.Status) => Mode
+
+  /**
+   * The mode of a light that is on, as it is shown on the mode tabs.
+   */
+  private enum Selection:
+
+    /**
+     * White light.
+     *
+     * @param kelvin The temperature of the light.
+     */
+    case White(kelvin: Int)
+
+    /**
+     * A custom color.
+     *
+     * @param color The color of the light.
+     */
+    case Custom(color: Color)
+
+    /**
+     * A static or dynamic scene.
+     *
+     * @param scene The scene of the light.
+     */
+    case Chosen(scene: Scene)
 
   /**
    * A change that is being held back.
@@ -799,8 +947,8 @@ object LightView:
       IconPath.findFirstMatchIn(source.mkString).fold("")(_.group(1))
 
   /**
-   * Creates a button that shows a scene: its icon, filled with the scene's colors, above its name. It does nothing
-   * when pressed.
+   * Creates a button that shows a scene: its icon, filled with the scene's colors, above its name. The view decides
+   * what pressing it does.
    *
    * The contents fill the button's square. The icon is kept at least [[IconGap]] above the name, and the space left
    * over is shared above the icon, between the icon and the name, and below the name, so names of one or two lines
