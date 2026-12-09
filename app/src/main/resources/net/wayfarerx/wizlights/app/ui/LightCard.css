@@ -133,11 +133,12 @@
 }
 
 /*
- * The icon is drawn as the shape of a region, so it scales to the region's size. Its scene's colors are set inline,
+ * The icon is a path scaled from its 24 x 24 view box to the icon's size. Its scene's colors are set inline,
  * which overrides this fill. The faint shadow outlines pale colors, such as Snowy Sky's, against the white button.
  */
+/*noinspection CssUnknownProperty*/
 .light-card .scene-icon {
-    -fx-background-color: -wl-muted;
+    -fx-fill: -wl-muted;
     -fx-effect: dropshadow(gaussian, rgba(16, 24, 40, 0.35), 2, 0, 0, 0);
 }
 

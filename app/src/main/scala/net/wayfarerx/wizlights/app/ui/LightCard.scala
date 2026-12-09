@@ -30,9 +30,10 @@ import scalafx.scene.{Cursor, Node}
 import scalafx.scene.control.{Button, ContentDisplay, Label, Slider, Tooltip}
 import scalafx.scene.effect.DropShadow
 import scalafx.scene.input.MouseButton
-import scalafx.scene.layout.{HBox, Priority, Region, StackPane, TilePane, VBox}
+import scalafx.scene.layout.{HBox, Pane, Priority, Region, StackPane, TilePane, VBox}
 import scalafx.scene.paint.{Color as Paint, CycleMethod, LinearGradient, Stop}
-import scalafx.scene.shape.Circle
+import scalafx.scene.shape.{Circle, SVGPath}
+import scalafx.scene.transform.Scale
 import scalafx.scene.text.TextAlignment
 
 import model.{Brightness, Color, Light, MacAddress, Scene, Signal, Speed, Status, Temperature, Update}
@@ -507,7 +508,13 @@ object LightCard:
   private val TileInsetX = 6.0
 
   /** The width and height of a scene icon. */
-  private val IconSize = 32.0
+  private val IconSize = 48.0
+
+  /**
+   * The width and height of the view box the icons' paths are drawn in. Each path is scaled from this square to
+   * [[IconSize]], rather than to its own bounds, so it keeps its proportions and its place in the square.
+   */
+  private val IconViewBox = 24.0
 
   /** The least space between a scene icon and the name below it. */
   private val IconGap = 10.0
@@ -983,16 +990,17 @@ object LightCard:
         maxHeight = TileSize
         children = Seq(
           space(),
-          new Region:
+          new Pane:
             minWidth = IconSize
             maxWidth = IconSize
             minHeight = IconSize
             maxHeight = IconSize
-            val fill: String =
-              Option.when(colors.nonEmpty)(s" -fx-background-color: ${iconFill(colors)};").getOrElse("")
-            style = s"-fx-shape: \"$path\";$fill"
             cache = true
-            styleClass += "scene-icon"
+            children = new SVGPath:
+              content = path
+              transforms = Seq(new Scale(IconSize / IconViewBox, IconSize / IconViewBox, 0, 0))
+              if colors.nonEmpty then style = s"-fx-fill: ${iconFill(colors)};"
+              styleClass += "scene-icon"
           ,
           space(IconGap),
           new Label(name):
