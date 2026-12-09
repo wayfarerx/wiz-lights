@@ -24,6 +24,7 @@ import scalafx.scene.Node
 import scalafx.scene.control.Label
 import scalafx.scene.layout.VBox
 import scalafx.scene.paint.Color as Paint
+import scalafx.scene.text.Font
 
 import model.MacAddress
 
@@ -32,8 +33,27 @@ import model.MacAddress
  *
  * A themed view has the [[StyleClass]] style class and loads the [[Stylesheet]] before its own stylesheet, which
  * gives it the shared color tokens and field styles.
+ *
+ * Sizes are relative to the platform's default font, so the layout grows with the text when the user asks for larger
+ * text. Sizes in code are written in pixels at the [[DesignFontSize]] and passed through [[scaled]], and sizes in the
+ * stylesheets are written in `em`. Hairlines, such as borders, strokes and shadows, stay in pixels.
  */
-private[ui] object Theme:
+private[app] object Theme:
+
+  /** The size of the default font that the layout's sizes are written for: JavaFX's default on macOS. */
+  private val DesignFontSize = 13.0
+
+  /** How much larger the platform's default font is than the [[DesignFontSize]]. */
+  private val Scale = Font.default.size / DesignFontSize
+
+  /**
+   * Scales a size written for the [[DesignFontSize]] to the platform's default font, as `em` does in the stylesheets.
+   *
+   * @param pixels The size in pixels at the design font size.
+   * @return The size in pixels at the platform's default font size.
+   */
+  def scaled(pixels: Double): Double =
+    pixels * Scale
 
   /** The stylesheet that holds the shared color tokens and field styles. */
   val Stylesheet: String = getClass.getResource("Theme.css").toExternalForm
@@ -45,16 +65,16 @@ private[ui] object Theme:
   val DetailsStyleClass = "details-view"
 
   /** The space around the content of a view of details. */
-  val Margin = 24.0
+  val Margin: Double = scaled(24)
 
   /** The space between sections, which matches the padding of a card. */
-  val Gutter = 20.0
+  val Gutter: Double = scaled(20)
 
   /** The space between closely related items, such as slider rows or scene buttons. */
-  val Spacing = 16.0
+  val Spacing: Double = scaled(16)
 
   /** The width of a column of field names. */
-  val LabelWidth = 110.0
+  val LabelWidth: Double = scaled(110)
 
   /** The cool white component of custom colors. */
   private val CoolWhite = (201, 226, 255)

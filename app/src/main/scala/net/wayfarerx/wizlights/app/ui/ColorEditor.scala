@@ -53,7 +53,7 @@ final class ColorEditor(onChange: Color => Unit = _ => (), onSettle: () => Unit 
   /** The value of each channel, in the order of [[Channels]]. */
   private val values = Channels.map: _ =>
     new Label:
-      prefWidth = 32
+      prefWidth = Theme.scaled(32)
       minWidth = Region.UsePrefSize
       alignment = Pos.CenterRight
       styleClass += "field-value"
@@ -89,10 +89,10 @@ final class ColorEditor(onChange: Color => Unit = _ => (), onSettle: () => Unit 
    * rather than through an inline style that has to be parsed on every change.
    */
   private val preview = new Rectangle:
-    width = 36
-    height = 36
-    arcWidth = 16
-    arcHeight = 16
+    width = Theme.scaled(36)
+    height = Theme.scaled(36)
+    arcWidth = Theme.scaled(16)
+    arcHeight = Theme.scaled(16)
     styleClass += "color-preview"
 
   /** The hex code of the red, green and blue channels. */
@@ -117,7 +117,7 @@ final class ColorEditor(onChange: Color => Unit = _ => (), onSettle: () => Unit 
           alignment = Pos.CenterLeft
           children = Seq(
             new Label(Channels(index)):
-              prefWidth = 44
+              prefWidth = Theme.scaled(44)
               minWidth = Region.UsePrefSize
               styleClass += "field-label"
             ,
@@ -224,16 +224,16 @@ object ColorEditor:
   /** The largest value of a channel. */
   private val MaxChannel = 255
 
-  /** The diameter of the wheel. */
-  private val Diameter = 200
+  /** The diameter of the wheel, in whole pixels so its image fits it exactly. */
+  private val Diameter = Theme.scaled(200).round.toInt
 
   /** The radius of the wheel. */
   private val Radius = Diameter / 2.0
 
   /** The radius of the marker on the wheel. */
-  private val MarkerRadius = 9.0
+  private val MarkerRadius = Theme.scaled(9)
 
-  /** How far the marker reaches beyond its center, including its ring and shadow. */
+  /** How far the marker reaches beyond its center, including its ring and shadow, which are drawn in pixels. */
   private val MarkerReach = MarkerRadius + 6
 
   /** The width and height of the wheel, including the margin the marker reaches into. */

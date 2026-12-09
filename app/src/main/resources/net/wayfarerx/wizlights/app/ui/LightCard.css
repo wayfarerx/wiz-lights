@@ -1,18 +1,21 @@
 /*
  * Styles for the light card. The color tokens and field styles come from Theme.css.
+ *
+ * Sizes are in em, as described in Theme.css, and were written for a 13px default font: 1em is 13px in most rules,
+ * but 14px in the tab buttons and 12px in the badge, whose own fonts are those sizes.
  */
 
 .light-card {
     -fx-background-color: -wl-surface;
-    -fx-background-radius: 12;
+    -fx-background-radius: 0.9231em;
     -fx-border-color: -wl-border;
-    -fx-border-radius: 12;
-    -fx-padding: 20;
+    -fx-border-radius: 0.9231em;
+    -fx-padding: 1.5385em;
     -fx-effect: dropshadow(gaussian, rgba(16, 24, 40, 0.06), 12, 0, 0, 2);
 }
 
 .light-card .title {
-    -fx-font-size: 22px;
+    -fx-font-size: 1.6923em;
     -fx-font-weight: bold;
     -fx-text-fill: -wl-text;
 }
@@ -27,8 +30,8 @@
     -fx-background-insets: 0;
     -fx-border-color: transparent;
     -fx-border-width: 0 0 3 0;
-    -fx-padding: 10 12 10 12;
-    -fx-font-size: 14px;
+    -fx-padding: 0.7143em 0.8571em 0.7143em 0.8571em;
+    -fx-font-size: 1.0769em;
     -fx-font-weight: bold;
     -fx-text-fill: -wl-muted;
 }
@@ -48,14 +51,14 @@
 }
 
 .light-card .note {
-    -fx-font-size: 13px;
+    -fx-font-size: 1em;
     -fx-text-fill: -wl-muted;
 }
 
 .light-card .badge {
-    -fx-font-size: 12px;
+    -fx-font-size: 0.9231em;
     -fx-font-weight: bold;
-    -fx-padding: 4 12 4 12;
+    -fx-padding: 0.3333em 1em 0.3333em 1em;
     -fx-background-radius: 999;
 }
 
@@ -65,7 +68,7 @@
 }
 
 .light-card .toggle {
-    -fx-padding: 3;
+    -fx-padding: 0.2308em;
     -fx-background-radius: 999;
     -fx-border-radius: 999;
     -fx-border-width: 1;
@@ -99,21 +102,21 @@
 }
 
 .light-card .group-heading {
-    -fx-font-size: 12px;
+    -fx-font-size: 0.9231em;
     -fx-font-weight: bold;
     -fx-text-fill: -wl-muted;
 }
 
 .light-card .scene-button {
     -fx-background-color: -wl-surface;
-    -fx-background-radius: 8;
+    -fx-background-radius: 0.6154em;
     -fx-border-color: -wl-border;
-    -fx-border-radius: 8;
+    -fx-border-radius: 0.6154em;
     -fx-padding: 0;
 }
 
 .light-card .scene-name {
-    -fx-font-size: 12px;
+    -fx-font-size: 0.9231em;
     -fx-text-fill: -wl-text;
 }
 
@@ -157,9 +160,9 @@
 }
 
 .light-card .color-slider > .track {
-    -fx-pref-height: 8;
+    -fx-pref-height: 0.6154em;
     -fx-background-insets: 0;
-    -fx-background-radius: 4;
+    -fx-background-radius: 0.3077em;
 }
 
 .light-card .color-slider-red > .track {
@@ -199,7 +202,7 @@
     -fx-background-color: rgba(16, 24, 40, 0.45), #ffffff;
     -fx-background-insets: 0, 1.5;
     -fx-background-radius: 999;
-    -fx-padding: 9;
+    -fx-padding: 0.6923em;
     -fx-effect: dropshadow(gaussian, rgba(16, 24, 40, 0.4), 5, 0, 0, 1);
 }
 
@@ -214,7 +217,7 @@
 }
 
 .light-card .meter-unit {
-    -fx-font-size: 13px;
+    -fx-font-size: 1em;
     -fx-text-fill: -wl-muted;
 }
 

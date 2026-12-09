@@ -42,7 +42,8 @@ import model.{Brightness, Color, Light, MacAddress, Scene, Signal, Speed, Status
  * A card that shows the status of one or more lights and lets the user control them together.
  *
  * The card's nodes are built once, and [[show]] updates them in place. At the top, a swatch shows roughly what the
- * lights look like, next to a heading, a toggle that switches them on and off, and, for a single light, its signal
+ * lights look like, or, while every light that is on shows the same scene, that scene's icon in the colors of its
+ * button, next to a heading, a toggle that switches them on and off, and, for a single light, its signal
  * strength. Below a divider, the brightness and the mode tabs show and set the lights' brightness, white light, custom
  * color, static scene or dynamic scene and its speed. Choosing a mode on one tab resets the others right away, so only
  * the chosen mode is ever shown as selected.
@@ -58,8 +59,9 @@ import model.{Brightness, Color, Light, MacAddress, Scene, Signal, Speed, Status
  * loads its own stylesheet, so it can be placed in any view.
  *
  * @param changes  The function to call with each change the user makes to a light, only ever through the debouncer.
- * @param onOpen   Called when the user double-clicks the swatch or the heading, if anything should happen then.
- * @param openHint The tooltip of the swatch and the heading when double-clicking them does something.
+ * @param onOpen   Called when the user double-clicks the emblem (the swatch or scene icon) or the heading, if anything
+ *                 should happen then.
+ * @param openHint The tooltip of the emblem and the heading when double-clicking them does something.
  */
 final class LightCard(
   changes: (MacAddress, Update) => Unit,
@@ -68,7 +70,7 @@ final class LightCard(
 ) extends VBox:
 
   import LightCard.*
-  import Theme.{Gutter, styled}
+  import Theme.{Gutter, scaled, styled}
 
   /** The filter every change the user makes goes through on its way to `changes`. */
   private val debouncer = Debouncer(changes)
@@ -78,12 +80,21 @@ final class LightCard(
 
   /** The glow around the swatch of lights that are on. */
   private val glow = new DropShadow:
-    radius = 28
+    radius = scaled(28)
     spread = 0.25
 
   /** The swatch that shows roughly what the lights look like. */
   private val swatch = new Circle:
-    radius = 30
+    radius = scaled(30)
+
+  /** The place in the header that shows the swatch, or the icon of the lights' scene in its place. */
+  private val emblem = new StackPane:
+    minWidth = EmblemSize
+    minHeight = EmblemSize
+    children = Seq(swatch)
+
+  /** The scene whose icon the emblem shows in place of the swatch, if any. */
+  private var emblemScene: Option[Scene] = None
 
   /** The heading of the card. */
   private val heading = styled("title")
@@ -95,18 +106,18 @@ final class LightCard(
 
   /** The thumb of the toggle, which sits on the right when the lights are on and on the left when they are off. */
   private val thumb = new Region:
-    minWidth = 18
-    maxWidth = 18
-    minHeight = 18
-    maxHeight = 18
+    minWidth = scaled(18)
+    maxWidth = scaled(18)
+    minHeight = scaled(18)
+    maxHeight = scaled(18)
     styleClass += "toggle-thumb"
 
   /** The toggle that shows whether any light is on, and switches the lights the other way when clicked. */
   private val toggle = new StackPane:
-    minWidth = 44
-    maxWidth = 44
-    minHeight = 24
-    maxHeight = 24
+    minWidth = scaled(44)
+    maxWidth = scaled(44)
+    minHeight = scaled(24)
+    maxHeight = scaled(24)
     cursor = Cursor.Hand
     managed <== visible
     children = Seq(thumb)
@@ -191,14 +202,14 @@ final class LightCard(
   /** The bars that show the signal strength of a single light, weakest first. */
   private val signalBars = (1 to 3).map: level =>
     new Region:
-      minWidth = 5
-      maxWidth = 5
-      minHeight = 4 + level * 4
-      maxHeight = 4 + level * 4
+      minWidth = scaled(5)
+      maxWidth = scaled(5)
+      minHeight = scaled(4 + level * 4)
+      maxHeight = scaled(4 + level * 4)
 
   /** The row of signal bars, which is only shown for a single light. */
   private val signal = new HBox:
-    spacing = 2
+    spacing = scaled(2)
     alignment = Pos.BottomCenter
     children = signalBars
 
@@ -213,11 +224,7 @@ final class LightCard(
       spacing = Gutter
       alignment = Pos.CenterLeft
       children = Seq(
-        opener(new StackPane:
-          minWidth = 72
-          minHeight = 72
-          children = Seq(swatch)
-        ),
+        opener(emblem),
         new StackPane:
           alignment = Pos.CenterLeft
           hgrow = Priority.Always
@@ -225,12 +232,12 @@ final class LightCard(
         ,
         new VBox:
           alignment = Pos.Center
-          padding = Insets(6, 0, 6, 0)
+          padding = Insets(scaled(6), 0, scaled(6), 0)
           children = Seq(
             badge,
             toggle,
             new Region:
-              minHeight = 10
+              minHeight = scaled(10)
               vgrow = Priority.Always
             ,
             signal
@@ -359,6 +366,18 @@ final class LightCard(
     speed.disable = !dynamic
     sceneButtons.foreach: (shown, button) =>
       Theme.restyle(button, "scene-button" +: Option.when(scene.contains(shown))("scene-button-active").toSeq*)
+    showEmblem(scene)
+
+  /**
+   * Shows the icon of a scene in the emblem in place of the swatch, filled with the scene's colors as on its button,
+   * or shows the swatch if there is no scene. The icon is only rebuilt when the scene changes.
+   *
+   * @param scene The scene to show, or none to show the swatch.
+   */
+  private def showEmblem(scene: Option[Scene]): Unit =
+    if scene != emblemScene then
+      emblemScene = scene
+      emblem.children = scene.fold(Seq(swatch))(shown => Seq(sceneIcon(shown, EmblemSize)))
 
   /**
    * Updates the toggle or badge, the swatch and the status to show the statuses of the lights.
@@ -392,6 +411,7 @@ final class LightCard(
     toggle.visible = statuses.nonEmpty
     toggle.alignment = if on then Pos.CenterRight else Pos.CenterLeft
     Theme.restyle(toggle, "toggle", if on then "toggle-on" else "toggle-off")
+    if !on then showEmblem(None)
     if statuses.isEmpty then
       note.text =
         if single then "This light is not responding, so its status is unknown."
@@ -499,16 +519,16 @@ object LightCard:
     scenes.sortBy(_.name.toLowerCase)
 
   /** The width and height of the square tile of a scene button. */
-  private val TileSize = 104.0
+  private val TileSize = Theme.scaled(104)
 
   /** The space between the edge of a scene button and its contents, at the top and bottom. */
-  private val TileInsetY = 10.0
+  private val TileInsetY = Theme.scaled(10)
 
   /** The space between the edge of a scene button and its contents, at the left and right. */
-  private val TileInsetX = 6.0
+  private val TileInsetX = Theme.scaled(6)
 
   /** The width and height of a scene icon. */
-  private val IconSize = 48.0
+  private val IconSize = Theme.scaled(48)
 
   /**
    * The width and height of the view box the icons' paths are drawn in. Each path is scaled from this square to
@@ -516,8 +536,11 @@ object LightCard:
    */
   private val IconViewBox = 24.0
 
+  /** The width and height of the emblem in the header: the space around the swatch, and the size of a scene icon. */
+  private val EmblemSize = Theme.scaled(72)
+
   /** The least space between a scene icon and the name below it. */
-  private val IconGap = 10.0
+  private val IconGap = Theme.scaled(10)
 
   /**
    * A slider the user drags to choose a value within a range, in steps, followed by a caption.
@@ -563,7 +586,7 @@ object LightCard:
     private var showing = false
 
     spacing = Theme.Spacing
-    padding = Insets(10, 0, 10, 0)
+    padding = Insets(Theme.scaled(10), 0, Theme.scaled(10), 0)
     alignment = Pos.CenterLeft
     children = Seq(slider, caption(number, unit))
     slider.value.onChange: (_, _, value) =>
@@ -741,8 +764,8 @@ object LightCard:
    */
   private def caption(number: Label, unit: Label): HBox =
     new HBox:
-      spacing = 2
-      prefWidth = 64
+      spacing = Theme.scaled(2)
+      prefWidth = Theme.scaled(64)
       minWidth = Region.UsePrefSize
       alignment = Pos.BaselineLeft
       children = Seq(number, unit)
@@ -958,20 +981,42 @@ object LightCard:
       IconPath.findFirstMatchIn(source.mkString).fold("")(_.group(1))
 
   /**
+   * Creates the icon that represents a scene, filled with the scene's colors, or the plain icon color if they aren't
+   * known.
+   *
+   * @param scene The scene to represent.
+   * @param size  The width and height of the icon.
+   * @return The icon.
+   */
+  private def sceneIcon(scene: Scene, size: Double): Pane =
+    val path = iconPath(scene)
+    val colors = sceneColors(scene)
+    new Pane:
+      minWidth = size
+      maxWidth = size
+      minHeight = size
+      maxHeight = size
+      cache = true
+      children = new SVGPath:
+        content = path
+        transforms = Seq(new Scale(size / IconViewBox, size / IconViewBox, 0, 0))
+        if colors.nonEmpty then style = s"-fx-fill: ${iconFill(colors)};"
+        styleClass += "scene-icon"
+
+  /**
    * Creates a button that shows a scene: its icon, filled with the scene's colors, above its name. The view decides
    * what pressing it does.
    *
    * The contents fill the button's square. The icon is kept at least [[IconGap]] above the name, and the space left
    * over is shared above the icon, between the icon and the name, and below the name, so names of one or two lines
-   * both sit well. An icon whose scene's colors aren't known keeps the plain icon color.
+   * both sit well.
    *
    * @param scene The scene to show.
    * @return The button.
    */
   private def sceneButton(scene: Scene): Button =
-    val path = iconPath(scene)
+    val icon = sceneIcon(scene, IconSize)
     val name = scene.name
-    val colors = sceneColors(scene)
     def space(least: Double = 0): Region =
       new Region:
         minHeight = least
@@ -990,18 +1035,7 @@ object LightCard:
         maxHeight = TileSize
         children = Seq(
           space(),
-          new Pane:
-            minWidth = IconSize
-            maxWidth = IconSize
-            minHeight = IconSize
-            maxHeight = IconSize
-            cache = true
-            children = new SVGPath:
-              content = path
-              transforms = Seq(new Scale(IconSize / IconViewBox, IconSize / IconViewBox, 0, 0))
-              if colors.nonEmpty then style = s"-fx-fill: ${iconFill(colors)};"
-              styleClass += "scene-icon"
-          ,
+          icon,
           space(IconGap),
           new Label(name):
             wrapText = true

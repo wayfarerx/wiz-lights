@@ -35,7 +35,7 @@ import backend.main.LightingLive
 import backend.network.NetworkLive
 import model.{Light, MacAddress, Update}
 import service.Lighting
-import ui.{LightView, LightingView, LightsView}
+import ui.{LightView, LightingView, LightsView, Theme}
 
 /**
  * The entry point for the desktop application.
@@ -167,7 +167,7 @@ object Main extends ZIOAppDefault:
    * @param changes Called on the JavaFX thread with each change the user makes to a light.
    */
   private def mainWindow(tree: LightingView, changes: (MacAddress, Update) => Unit): Stage =
-    tree.prefWidth = 250
+    tree.prefWidth = Theme.scaled(250)
     tree.selectionModel().selectionMode = SelectionMode.Multiple
     tree.onKeyPressed = event =>
       if event.code == KeyCode.Escape && tree.delegate.getEditingItem == null then tree.selectionModel().clearSelection()
@@ -184,8 +184,8 @@ object Main extends ZIOAppDefault:
 
     new Stage:
       title = "WiZ Lights"
-      width = 1024
-      height = 768
+      width = Theme.scaled(1024)
+      height = Theme.scaled(768)
       scene = new Scene:
         root = new BorderPane:
           left = tree
