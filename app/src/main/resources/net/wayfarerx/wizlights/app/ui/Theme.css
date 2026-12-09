@@ -59,3 +59,28 @@
     -fx-font-size: 1em;
     -fx-text-fill: -wl-faint;
 }
+
+/* The swatch of an emblem, which shows roughly what lights look like. Its fill is set in code. */
+/*noinspection CssUnknownProperty*/
+.themed .swatch {
+    -fx-stroke: rgba(0, 0, 0, 0.08);
+    -fx-stroke-width: 1;
+}
+
+/*noinspection CssUnknownProperty*/
+.themed .swatch-unknown {
+    -fx-stroke: -wl-faint;
+    -fx-stroke-width: 2;
+    -fx-stroke-dash-array: 6 5;
+}
+
+/*
+ * A scene icon, on a scene button or in an emblem. It is a path scaled from its 24 x 24 view box to the icon's size.
+ * Its scene's colors are set inline, which overrides this fill. The faint shadow outlines pale colors, such as Snowy
+ * Sky's, against a white background.
+ */
+/*noinspection CssUnknownProperty*/
+.themed .scene-icon {
+    -fx-fill: -wl-muted;
+    -fx-effect: dropshadow(gaussian, rgba(16, 24, 40, 0.35), 2, 0, 0, 0);
+}

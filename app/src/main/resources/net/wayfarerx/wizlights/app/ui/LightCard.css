@@ -90,17 +90,6 @@
     -fx-effect: dropshadow(gaussian, rgba(16, 24, 40, 0.28), 3, 0, 0, 1);
 }
 
-.light-card .swatch {
-    -fx-stroke: rgba(0, 0, 0, 0.08);
-    -fx-stroke-width: 1;
-}
-
-.light-card .swatch-unknown {
-    -fx-stroke: -wl-faint;
-    -fx-stroke-width: 2;
-    -fx-stroke-dash-array: 6 5;
-}
-
 .light-card .group-heading {
     -fx-font-size: 0.9231em;
     -fx-font-weight: bold;
@@ -133,16 +122,6 @@
 .light-card .scene-button-active .scene-name {
     -fx-text-fill: -wl-accent;
     -fx-font-weight: bold;
-}
-
-/*
- * The icon is a path scaled from its 24 x 24 view box to the icon's size. Its scene's colors are set inline,
- * which overrides this fill. The faint shadow outlines pale colors, such as Snowy Sky's, against the white button.
- */
-/*noinspection CssUnknownProperty*/
-.light-card .scene-icon {
-    -fx-fill: -wl-muted;
-    -fx-effect: dropshadow(gaussian, rgba(16, 24, 40, 0.35), 2, 0, 0, 0);
 }
 
 /*noinspection CssUnknownProperty*/

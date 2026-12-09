@@ -36,7 +36,9 @@ import model.{Group, Light, MacAddress, Room}
  *
  * The (hidden) root contains rooms, rooms contain groups followed by lights, and groups contain lights. Each item is
  * labeled with the name the user gave it, if any. Otherwise, rooms and groups are labeled "Room: " or "Group: " followed
- * by their ID, and lights by their MAC address. Each level is sorted by label, ignoring case and comparing runs of
+ * by their ID, and lights by their MAC address. Each item shows an [[Emblem]] before its label, the same one the light
+ * views show at the top of their cards: a light's own, and for a room or group, that of every light in it together.
+ * Each level is sorted by label, ignoring case and comparing runs of
  * digits as numbers, so "Group: 2" comes before "Group: 10". An item moves to its new place when it is renamed.
  *
  * The view starts empty and only changes when [[update]] is called. Rooms and groups are created when their first
@@ -151,7 +153,29 @@ class LightingView private (
       node.location = target
       previous.foreach(prune)
       restore(remembered)
+      refreshEmblems(node, previous)
+    else refreshEmblems(node, None)
     refreshSelected()
+
+  /**
+   * Updates the emblem of a light, and those of the rooms and groups it is in and has just left.
+   *
+   * @param node     The light whose emblems to update.
+   * @param previous Where the light was before it moved, if it just moved.
+   */
+  private def refreshEmblems(node: LightNode, previous: Option[Location]): Unit =
+    node.emblem.show(node.light.status.toSeq)
+    (node.location.toSeq ++ previous).flatMap(containersAt).distinct.foreach: container =>
+      container.emblem.show(lightsIn(container.delegate).flatMap(_.status))
+
+  /**
+   * Returns the room and, if it has one, the group at a location, if they are shown.
+   *
+   * @param location The location to look up.
+   * @return The room and group at the location that are shown.
+   */
+  private def containersAt(location: Location): Seq[Container] =
+    rooms.get(location.room).toSeq.flatMap(room => room +: location.group.flatMap(room.groups.get).toSeq)
 
   /**
    * Updates [[selectedLight]], [[selectedName]], [[selectedLights]] and [[selectedGroupName]] to match the selected
@@ -428,6 +452,9 @@ class LightingView private (
  */
 object LightingView:
 
+  /** The width and height of the emblem before the label of each item. */
+  private val EmblemSize = Theme.scaled(18)
+
   /** How many pixels beyond either end of a label a double click still renames its item. */
   private val LabelSlack = 4.0
 
@@ -453,12 +480,17 @@ object LightingView:
   private final case class Location(room: Room, group: Option[Group])
 
   /**
-   * A tree item that can be renamed.
+   * A tree item that can be renamed, and shows an emblem before its label.
    *
    * @param key          The key the name of this item is stored under.
    * @param defaultLabel The label of this item when it has no name.
    */
-  private sealed abstract class Node(val key: String, val defaultLabel: String) extends TreeItem[String](defaultLabel)
+  private sealed abstract class Node(val key: String, val defaultLabel: String) extends TreeItem[String](defaultLabel):
+
+    /** The emblem that shows what the lights of this item look like. */
+    val emblem: Emblem = Emblem(EmblemSize)
+
+    graphic = emblem
 
   /**
    * A tree item that contains lights, which starts expanded.
