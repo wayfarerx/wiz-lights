@@ -2,7 +2,7 @@
  * Styles for the light card. The color tokens and field styles come from Theme.css.
  *
  * Sizes are in em, as described in Theme.css, and were written for a 13px default font: 1em is 13px in most rules,
- * but 14px in the tab buttons and 12px in the badge, whose own fonts are those sizes.
+ * but 12px in the badge, whose own font is that size. The tab styles are in Theme.css.
  */
 
 .light-card {
@@ -17,32 +17,6 @@
 .light-card .title {
     -fx-font-size: 1.6923em;
     -fx-font-weight: bold;
-    -fx-text-fill: -wl-text;
-}
-
-.light-card .tab-bar {
-    -fx-border-color: -wl-border;
-    -fx-border-width: 0 0 1 0;
-}
-
-.light-card .tab-button {
-    -fx-background-color: transparent;
-    -fx-background-insets: 0;
-    -fx-border-color: transparent;
-    -fx-border-width: 0 0 3 0;
-    -fx-padding: 0.7143em 0.8571em 0.7143em 0.8571em;
-    -fx-font-size: 1.0769em;
-    -fx-font-weight: bold;
-    -fx-text-fill: -wl-muted;
-}
-
-.light-card .tab-button:hover {
-    -fx-text-fill: -wl-text;
-}
-
-/*noinspection CssInvalidPseudoSelector*/
-.light-card .tab-button:selected {
-    -fx-border-color: -wl-accent;
     -fx-text-fill: -wl-text;
 }
 

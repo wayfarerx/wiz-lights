@@ -1,0 +1,46 @@
+/*
+ * Styles for the sidebar, which holds the Devices and Groups tabs. The color tokens and tab styles come from Theme.css.
+ *
+ * Sizes are in em, as described in Theme.css, and were written for a 13px default font.
+ */
+
+.sidebar {
+    -fx-background-color: -wl-surface;
+}
+
+.sidebar .tree-view {
+    -fx-background-insets: 0;
+    -fx-border-width: 0;
+}
+
+/*noinspection CssUnknownProperty*/
+.sidebar .tool-row {
+    -fx-alignment: center-left;
+    -fx-padding: 0.4615em;
+    -fx-spacing: 0.4615em;
+    -fx-border-color: -wl-border;
+    -fx-border-width: 1 0 0 0;
+}
+
+/*noinspection CssUnknownProperty*/
+.sidebar .tool-row .button {
+    -fx-min-width: 2.1538em;
+}
+
+.sidebar .placeholder {
+    -fx-padding: 1.8462em;
+    -fx-spacing: 0.6154em;
+}
+
+.sidebar .placeholder-title {
+    -fx-font-size: 1.1538em;
+    -fx-font-weight: bold;
+    -fx-text-fill: -wl-muted;
+}
+
+/*noinspection CssUnknownProperty*/
+.sidebar .placeholder-text {
+    -fx-text-fill: -wl-faint;
+    -fx-text-alignment: center;
+    -fx-wrap-text: true;
+}

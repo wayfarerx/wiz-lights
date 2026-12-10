@@ -24,8 +24,6 @@ import scala.util.control.NonFatal
 import scalafx.CoreIncludes.*
 import scalafx.application.Platform
 import scalafx.scene.Scene
-import scalafx.scene.control.SelectionMode
-import scalafx.scene.input.KeyCode
 import scalafx.scene.layout.{BorderPane, StackPane}
 import scalafx.stage.Stage
 import zio.{Clock, Queue, RIO, Ref, Scope, Task, URIO, ZIO, ZIOAppArgs, ZIOAppDefault, ZLayer}
@@ -35,7 +33,7 @@ import backend.main.LightingLive
 import backend.network.NetworkLive
 import model.{Light, MacAddress, Update}
 import service.Lighting
-import ui.{LightView, LightingView, LightsView, Theme}
+import ui.{LightView, LightsView, Sidebar, Theme}
 
 /**
  * The entry point for the desktop application.
@@ -91,16 +89,16 @@ object Main extends ZIOAppDefault:
       catch case NonFatal(thrown) => callback(ZIO.fail(thrown))
 
   /**
-   * Shows the main window, keeping its tree of lights in sync with the lighting service until the window is closed.
+   * Shows the main window, keeping its sidebar of lights in sync with the lighting service until the window is closed.
    *
-   * The settings, which hold the names the user has given to items, are loaded before the tree is built and saved in
-   * the background as they change. The tree is built on the JavaFX thread, because building it on any other thread can
-   * deadlock with JavaFX's own class initialization. It is built before the subscription starts and only updated on
-   * that thread, so no event is missed.
+   * The settings, which hold the names and virtual groups the user has made, are loaded before the sidebar is built and
+   * saved in the background as they change. The sidebar is built on the JavaFX thread, because building it on any
+   * other thread can deadlock with JavaFX's own class initialization. It is built before the subscription starts and
+   * only updated on that thread, so no event is missed.
    *
-   * Renames are recorded in the settings, and changes the user makes to lights are sent to the lighting service, each
+   * Changes to the settings are recorded, and changes the user makes to lights are sent to the lighting service, each
    * through an [[Inbox]], so they are handled in the order they were made without the JavaFX thread waiting on them.
-   * The renames inbox is created after the settings, so renames still queued at the end are recorded before the
+   * The settings inbox is created after the settings, so changes still queued at the end are recorded before the
    * settings write their final changes. The outcome of a change is not reported back: the lighting service logs any
    * failure, and the change shows up in the tree and the details once the service reports it.
    *
@@ -110,27 +108,27 @@ object Main extends ZIOAppDefault:
     for
       settings <- Settings.make()
       initial <- settings.get
-      renames <- Inbox.make[(String, Option[String])]((key, name) => settings.rename(key, name))
+      edits <- Inbox.make[(String, Option[String])]((key, value) => settings.set(key, value))
       changes <- Inbox.make[(MacAddress, Update)]((macAddress, update) => lighting.update(macAddress, update))
-      tree <- onJavaFx(LightingView(initial, (key, name) => renames.offer(key -> name)))
+      sidebar <- onJavaFx(Sidebar(initial, (key, value) => edits.offer(key -> value)))
       events <- lighting.subscribe
-      _ <- show(events.map(_._1), tree)
-      _ <- window(tree, (macAddress, update) => changes.offer(macAddress -> update))
+      _ <- show(events.map(_._1), sidebar)
+      _ <- window(sidebar, (macAddress, update) => changes.offer(macAddress -> update))
     yield ()
 
   /**
-   * Starts applying lights to the tree on the JavaFX thread, in fibers that run while the scope is open.
+   * Starts applying lights to the sidebar on the JavaFX thread, in fibers that run while the scope is open.
    *
    * Lights wait in a map, by MAC address, until the JavaFX thread is free to apply them. One fiber adds each light to
    * the map, replacing any older version of it, and another applies the whole map in one JavaFX task and waits for it
-   * to finish before applying the next. So a burst of lights costs the JavaFX thread one task and one update per light,
-   * rather than one task per light, and none waits any longer than it takes to apply the batch before it. A batch
+   * to finish before applying the next. So a burst of lights costs the JavaFX thread one task and one update of each
+   * tree, rather than one of each per light, and none waits any longer than it takes to apply the batch before it. A batch
    * that fails is logged, and the lights after it are still applied.
    *
-   * @param lights The lights to apply, oldest first.
-   * @param tree   The tree to apply them to.
+   * @param lights  The lights to apply, oldest first.
+   * @param sidebar The sidebar to apply them to.
    */
-  private def show(lights: UStream[Light], tree: LightingView): URIO[Scope, Unit] =
+  private def show(lights: UStream[Light], sidebar: Sidebar): URIO[Scope, Unit] =
     for
       pending <- Ref.make(ListMap.empty[MacAddress, Light])
       ready <- Queue.sliding[Unit](1)
@@ -138,7 +136,7 @@ object Main extends ZIOAppDefault:
         .foreach(light => pending.update(_.updated(light.macAddress, light)) *> ready.offer(()))
         .forkScoped
       _ <- (ready.take *> pending.getAndSet(ListMap.empty))
-        .flatMap(batch => onJavaFx(batch.values.foreach(tree.update)).when(batch.nonEmpty))
+        .flatMap(batch => onJavaFx(sidebar.update(batch.values)).when(batch.nonEmpty))
         .catchAllCause(ZIO.logErrorCause("Unable to show lights.", _))
         .forever
         .forkScoped
@@ -162,43 +160,39 @@ object Main extends ZIOAppDefault:
   /**
    * Shows the main window on the JavaFX thread, completing when it is closed.
    *
-   * @param tree    The tree of lights to show.
+   * @param sidebar The sidebar of lights to show.
    * @param changes Called on the JavaFX thread with each change the user makes to a light.
    */
-  private def window(tree: LightingView, changes: (MacAddress, Update) => Unit): Task[Unit] =
+  private def window(sidebar: Sidebar, changes: (MacAddress, Update) => Unit): Task[Unit] =
     ZIO.async: callback =>
       Platform.runLater:
         try
-          val stage = mainWindow(tree, changes)
+          val stage = mainWindow(sidebar, changes)
           stage.onHidden = _ => callback(ZIO.unit)
           stage.show()
         catch case NonFatal(thrown) => callback(ZIO.fail(thrown))
 
   /**
-   * Builds the main window, which shows the tree of lights on the left and the details of the selected light on the
+   * Builds the main window, which shows the sidebar of lights on the left and the details of the selection on the
    * right.
    *
-   * Any number of items can be selected, and pressing escape clears the selection unless an item is being renamed.
-   * When a room or group, or several items, are selected, their lights are shown together, so they can be controlled
-   * at once. Otherwise, the details show the selected light and its name, or a placeholder if nothing is selected. The tree keeps its
-   * selection as lights move within it.
+   * When a room, group or virtual group, or several items, are selected in the sidebar's selected tab, their lights are
+   * shown together, so they can be controlled at once. Otherwise, the details show the selected light and its name, or
+   * a placeholder if nothing is selected.
    *
-   * @param tree    The tree of lights to show.
+   * @param sidebar The sidebar of lights to show.
    * @param changes Called on the JavaFX thread with each change the user makes to a light.
    */
-  private def mainWindow(tree: LightingView, changes: (MacAddress, Update) => Unit): Stage =
-    tree.prefWidth = Theme.scaled(250)
-    tree.selectionModel().selectionMode = SelectionMode.Multiple
-    tree.onKeyPressed = event =>
-      if event.code == KeyCode.Escape && tree.delegate.getEditingItem == null then tree.selectionModel().clearSelection()
+  private def mainWindow(sidebar: Sidebar, changes: (MacAddress, Update) => Unit): Stage =
+    sidebar.prefWidth = Theme.scaled(250)
 
     val details = new LightView(changes)
-    tree.selectedName.onChange((_, _, selected) => details.name.value = selected)
-    tree.selectedLight.onChange((_, _, selected) => details.light.value = selected)
+    sidebar.selectedName.onChange((_, _, selected) => details.name.value = selected)
+    sidebar.selectedLight.onChange((_, _, selected) => details.light.value = selected)
 
     val group = new LightsView(changes)
-    tree.selectedGroupName.onChange((_, _, selected) => group.name.value = selected)
-    tree.selectedLights.onChange((_, _, selected) => group.lights.value = selected)
+    sidebar.selectedGroupName.onChange((_, _, selected) => group.name.value = selected)
+    sidebar.selectedLights.onChange((_, _, selected) => group.lights.value = selected)
     group.visible <== group.lights =!= Seq.empty[model.Light]
     details.visible <== !group.visible
 
@@ -208,7 +202,7 @@ object Main extends ZIOAppDefault:
       height = Theme.scaled(768)
       scene = new Scene:
         root = new BorderPane:
-          left = tree
+          left = sidebar
           center = new StackPane:
             children = Seq(details, group)
 

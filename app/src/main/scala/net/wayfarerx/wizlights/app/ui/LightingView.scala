@@ -22,84 +22,71 @@ import scala.jdk.CollectionConverters.*
 
 import javafx.application.Platform
 import javafx.scene.control as jfxsc
-import javafx.scene.input.{MouseButton, MouseEvent}
+import javafx.scene.input.{ContextMenuEvent, KeyCode, KeyEvent, MouseButton, MouseEvent}
+import javafx.stage.Window
 import javafx.util.converter.DefaultStringConverter
 
 import scalafx.CoreIncludes.*
 import scalafx.beans.property.{ReadOnlyObjectProperty, ReadOnlyObjectWrapper}
-import scalafx.scene.control.{TreeItem, TreeView}
+import scalafx.scene.control.TreeView
 
 import model.{Group, Light, MacAddress, Room}
+import VirtualGroup.Member
+import VirtualGroup.Member.{GroupMember, LightMember, RoomMember}
 
 /**
- * A tree view that shows the topology of the lights known to the application.
+ * A tree view of lights, laid out by a subclass, whose selection can be controlled together.
  *
- * The (hidden) root contains rooms, rooms contain groups followed by lights, and groups contain lights. Each item is
- * labeled with the name the user gave it, if any. Otherwise, rooms and groups are labeled "Room: " or "Group: " followed
- * by their ID, and lights by their MAC address. Each item shows an [[Emblem]] before its label, the same one the light
- * views show at the top of their cards: a light's own, and for a room or group, that of every light in it together.
- * Each level is sorted by label, ignoring case and comparing runs of
- * digits as numbers, so "Group: 2" comes before "Group: 10". An item moves to its new place when it is renamed.
+ * Subclasses describe the tree they show with [[layout]], as a tree of [[LightingView.Entry]]s, and the view keeps its
+ * items in step with it whenever the lights or the [[Preferences]] change. Each entry has an ID that is unique within
+ * the tree, and its item is kept for as long as an entry with that ID is laid out, wherever it is laid out. So an item
+ * keeps its expansion and its place in the selection as it moves, and only items that were added, removed or moved
+ * are touched.
  *
- * The view starts empty and only changes when [[update]] is called. Rooms and groups are created when their first
- * light arrives and removed when their last light leaves, so none are ever empty. A light whose room or group changes
- * keeps its tree item, which is moved to its new place. A light without a room isn't shown.
+ * Each item is labeled with the name the user gave it, if any. Otherwise, rooms and groups are labeled "Room: " or
+ * "Group: " followed by their ID, and lights by their MAC address. Each item shows an [[Emblem]] before its label, the
+ * same one the light views show at the top of their cards: a light's own, and for anything else, that of every light
+ * in it together. Each level is sorted with virtual groups first, then rooms, groups and lights, each by label,
+ * ignoring case and comparing runs of digits as numbers, so "Group: 2" comes before "Group: 10".
  *
- * When a single light is selected, it is held in [[selectedLight]], which follows both the selection and updates to
- * that light, and its name, if it has one, is held in [[selectedName]]. When a single room or group is selected
- * instead, every light in it, including the lights in a room's groups, is held in [[selectedLights]] in the order they
- * appear, and its label in [[selectedGroupName]]. When several items are selected, every light they are or contain is
- * held in [[selectedLights]], in the order they appear and with each light only once, and [[selectedGroupName]] says
- * how many there are. Moving items can disturb the selection, so the selected items are remembered before each move
- * and selected again afterward if they are still in the tree.
+ * When a single light is selected, it is held in [[selectedLight]] and its name, if it has one, in [[selectedName]].
+ * When a single item that holds lights is selected instead, every light in it is held in [[selectedLights]] in the
+ * order they appear, and its label in [[selectedGroupName]]. When several items are selected, every light they are or
+ * contain is held in [[selectedLights]], in the order they appear and with each light only once, and
+ * [[selectedGroupName]] says how many there are. Changing the tree can disturb the selection, so the selected items
+ * are remembered before each change and selected again afterward if they are still in the tree. Pressing escape clears
+ * the selection unless an item is being renamed.
  *
  * Double-clicking the label of an item renames it. Double-clicking anywhere else on its row, such as the disclosure
  * arrow or the space after the label, expands or collapses it as usual. The view is only editable while a rename is in
  * progress, so a single click on the selected item doesn't start one. Submitting a blank name, or the item's default
- * label, removes its name. Each name is stored under a key: `room-<room>` for rooms, `group-<room>-<group>` for groups
- * and `light-<MAC address>` for lights. A name is kept when its item leaves the tree and used again if it returns.
+ * label, removes the name of a room, group or light; a virtual group keeps its name instead. Names are stored in the
+ * [[Preferences]] under the key of what they name: `room-<room>` for rooms, `group-<room>-<group>` for groups,
+ * `light-<MAC address>` for lights and `virtual-<id>` for virtual groups. So the same room, group or light has the same
+ * name wherever it appears.
+ *
+ * Right-clicking the selection shows the menu from [[menuItems]], if it has any items.
  *
  * This view is not thread-safe: like any other node, it must only be used on the JavaFX application thread.
  *
- * @param rootItem     The hidden root of the tree.
- * @param initialNames The names to label items with, by key.
- * @param onRename     Called with an item's key and its new name, or none if its name was removed.
+ * @param preferences The names and virtual groups to show.
+ * @param onCreated   Called with the ID of a virtual group created from this view's menu, so it can be revealed.
  */
-class LightingView private (
-  rootItem: TreeItem[String],
-  initialNames: Map[String, String],
-  onRename: (String, Option[String]) => Unit
-) extends TreeView[String](rootItem):
+private[ui] abstract class LightingView(preferences: Preferences, onCreated: Int => Unit) extends TreeView[String]():
 
   import LightingView.*
 
-  /**
-   * Creates an empty lighting view.
-   *
-   * @param names    The names to label items with, by key.
-   * @param onRename Called with an item's key and its new name, or none if its name was removed.
-   */
-  def this(names: Map[String, String] = Map.empty, onRename: (String, Option[String]) => Unit = (_, _) => ()) =
-    this(TreeItem[String]("Lighting"), names, onRename)
+  /** The hidden root of the tree. */
+  private val rootItem = jfxsc.TreeItem[String]("Lighting")
 
-  showRoot = false
-  rootItem.expanded = true
-  editable = false
-  delegate.setCellFactory(_ => NameCell())
-  delegate.editingItemProperty.addListener((_, _, item) => if item == null then editable = false)
-  delegate.setOnEditCommit(event => rename(event.getTreeItem, event.getNewValue))
+  /** Every light that has been seen, by MAC address. */
+  private val known = mutable.HashMap.empty[MacAddress, Light]
 
-  /** The names the user has given to items, by key. */
-  private val names = mutable.HashMap.from(initialNames)
+  /** The item of every entry in the tree, by the entry's ID. */
+  private val items = mutable.HashMap.empty[String, Node]
 
-  /** The rooms that are shown, by ID. */
-  private val rooms = mutable.HashMap.empty[Room, RoomNode]
-
-  /** Every light that has been seen, shown or not, by MAC address. */
-  private val lights = mutable.HashMap.empty[MacAddress, LightNode]
-
-  /** Every light that has been seen and every room and group that is shown, by the JavaFX tree item that shows it. */
-  private val nodes = mutable.HashMap.empty[jfxsc.TreeItem[String], Node]
+  /** The menu shown when the selection is right-clicked, whose items are made each time it is shown. */
+  private val menu = jfxsc.ContextMenu()
 
   /** The writable side of [[selectedLight]]. */
   private val selected = ReadOnlyObjectWrapper[Option[Light]](this, "selectedLight", None)
@@ -117,8 +104,8 @@ class LightingView private (
   private val selectedMembers = ReadOnlyObjectWrapper[Seq[Light]](this, "selectedLights", Seq.empty[Light])
 
   /**
-   * Every light in the only selected room or group, or in all of several selected items, in the order they appear and
-   * with each light only once. It is empty if nothing or only a light is selected.
+   * Every light in the only selected item that holds lights, or in all of several selected items, in the order they
+   * appear and with each light only once. It is empty if nothing or only a light is selected.
    */
   val selectedLights: ReadOnlyObjectProperty[Seq[Light]] = selectedMembers.readOnlyProperty
 
@@ -126,56 +113,174 @@ class LightingView private (
   private val selectedGroupLabel = ReadOnlyObjectWrapper[Option[String]](this, "selectedGroupName", None)
 
   /**
-   * The label of the only selected room or group, or how many lights several selected items hold. It is none if
-   * nothing or only a light is selected.
+   * The label of the only selected item that holds lights, or how many lights several selected items hold. It is none
+   * if nothing or only a light is selected.
    */
   val selectedGroupName: ReadOnlyObjectProperty[Option[String]] = selectedGroupLabel.readOnlyProperty
 
-  /** Whether the selection is being restored after a move, during which its changes are ignored. */
+  /** Whether the selection is being restored after a change, during which its changes are ignored. */
   private var restoring = false
 
+  delegate.setRoot(rootItem)
+  showRoot = false
+  rootItem.setExpanded(true)
+  editable = false
+  delegate.getSelectionModel.setSelectionMode(jfxsc.SelectionMode.MULTIPLE)
+  delegate.setCellFactory(_ => NameCell())
+  delegate.editingItemProperty.addListener((_, _, item) => if item == null then editable = false)
+  delegate.setOnEditCommit(event => rename(event.getTreeItem, event.getNewValue))
   selectionModel().selectedItems.onChange((_, _) => if !restoring then refreshSelected())
+  delegate.setContextMenu(menu)
+  delegate.addEventFilter(ContextMenuEvent.CONTEXT_MENU_REQUESTED, event =>
+    menu.getItems.setAll(menuItems*)
+    if menu.getItems.isEmpty then event.consume()
+  )
+  delegate.setOnKeyPressed: event =>
+    if delegate.getEditingItem == null then
+      if event.getCode == KeyCode.ESCAPE then delegate.getSelectionModel.clearSelection()
+      else keyPressed(event)
+  preferences.onChanged(() => refresh())
 
   /**
-   * Places a light in the tree according to its room and group.
+   * Updates lights, then the tree to match.
    *
-   * @param light The light to place.
+   * @param lights The latest versions of the lights that changed.
    */
-  def update(light: Light): Unit =
-    val node = lights.getOrElseUpdate(light.macAddress, register(LightNode(light)))
-    node.light = light
-    val target = light.room.map(Location(_, light.group))
-    if node.location != target then
-      val remembered = selectionModel().getSelectedItems.asScala.toList
-      val previous = node.location
-      previous.foreach(detach(node, _))
-      target.foreach(attach(node, _))
-      node.location = target
-      previous.foreach(prune)
-      restore(remembered)
-      refreshEmblems(node, previous)
-    else refreshEmblems(node, None)
+  def update(lights: Iterable[Light]): Unit =
+    lights.foreach(light => known(light.macAddress) = light)
+    refresh()
+
+  /**
+   * Selects the item of an entry and starts renaming it, once the tree has been laid out.
+   *
+   * @param id The ID of the entry to rename.
+   */
+  def edit(id: String): Unit =
+    items.get(id).foreach: node =>
+      Platform.runLater: () =>
+        if isInTree(node) then
+          val selection = delegate.getSelectionModel
+          selection.clearSelection()
+          selection.select(node)
+          delegate.scrollTo(delegate.getRow(node))
+          delegate.requestFocus()
+          delegate.layout()
+          editable = true
+          delegate.edit(node)
+
+  /** Returns every light that has been seen, by MAC address. */
+  protected final def lights: collection.Map[MacAddress, Light] = known
+
+  /** Returns the entries to show at the top of the tree, in any order. */
+  protected def layout: Seq[Entry]
+
+  /** Returns the items of the menu shown when the selection is right-clicked, which isn't shown if there are none. */
+  protected def menuItems: Seq[jfxsc.MenuItem]
+
+  /**
+   * Handles a key pressed while the tree has focus and nothing is being renamed, other than escape.
+   *
+   * @param event The key event.
+   */
+  protected def keyPressed(event: KeyEvent): Unit = ()
+
+  /** Called after the tree or the selection changes. */
+  protected def refreshed(): Unit = ()
+
+  /** Returns the selected items, in the order they appear. */
+  protected final def selectedNodes: Seq[Node] =
+    delegate.getSelectionModel.getSelectedItems.asScala.toSeq
+      .collect { case node: Node => node }
+      .sortBy(node => delegate.getRow(node))
+
+  /** Returns the window that shows this view, if it is shown. */
+  protected final def window: Option[Window] =
+    Option(delegate.getScene).flatMap(scene => Option(scene.getWindow))
+
+  /**
+   * Returns the label of an entry: its name if it has one, otherwise its default label.
+   *
+   * @param kind What the entry shows.
+   * @return The label of the entry.
+   */
+  protected final def labelOf(kind: Kind): String =
+    preferences.name(kind.key).getOrElse(kind.defaultLabel)
+
+  /**
+   * Returns a menu item that renames the selected item, if only one is selected.
+   *
+   * @return A menu item that renames the selected item, or none.
+   */
+  protected final def renameItems: Seq[jfxsc.MenuItem] =
+    selectedNodes match
+      case Seq(node) => Seq(menuItem("Rename", edit(node.id)))
+      case _ => Seq.empty
+
+  /**
+   * Returns a menu that adds rooms, groups and lights to a virtual group, or to a new one, if there are any to add.
+   *
+   * @param members The rooms, groups and lights to add.
+   * @return A menu that adds the members to a virtual group, or none.
+   */
+  protected final def addToGroupItems(members: Seq[Member]): Seq[jfxsc.MenuItem] =
+    if members.isEmpty then Seq.empty
+    else
+      val add = jfxsc.Menu("Add to Group")
+      add.setMnemonicParsing(false)
+      val groups = preferences.virtualGroups.sortBy(_.name)(using NaturalOrdering)
+      groups.foreach(group => add.getItems.add(menuItem(group.name, preferences.addMembers(group.id, members))))
+      if groups.nonEmpty then add.getItems.add(jfxsc.SeparatorMenuItem())
+      add.getItems.add(menuItem("New Group", createGroup(members)))
+      Seq(add)
+
+  /**
+   * Creates a virtual group and reveals it so it can be renamed.
+   *
+   * @param members The rooms, groups and lights in the new virtual group.
+   */
+  protected final def createGroup(members: Seq[Member]): Unit =
+    onCreated(preferences.createGroup(members).id)
+
+  /**
+   * Brings the tree in step with its layout, the lights and the preferences.
+   *
+   * Every entry's item is found, or created if it is new, and given its entry, label and emblem. Then items are
+   * removed from every parent that shouldn't hold them, before any are added, so an item is never held by two parents
+   * at once. Then each parent's children are put in order, moving only the items that are out of place. Items whose
+   * entries are gone are forgotten.
+   */
+  protected final def refresh(): Unit =
+    val remembered = delegate.getSelectionModel.getSelectedItems.asScala.toList
+    val wanted = mutable.HashMap.empty[jfxsc.TreeItem[String], Seq[jfxsc.TreeItem[String]]]
+    val seen = mutable.HashSet.empty[String]
+
+    def build(entries: Seq[Entry]): Seq[Node] =
+      entries.map: entry =>
+        val node = items.getOrElseUpdate(entry.id, Node(entry))
+        seen += entry.id
+        node.entry = entry
+        val label = labelOf(entry.kind)
+        if node.getValue != label && (delegate.getEditingItem ne node) then node.setValue(label)
+        wanted(node) = build(entry.children)
+        node.emblem.show(lightsIn(entry).flatMap(_.status))
+        node
+
+    wanted(rootItem) = build(sort(layout, labelOf))
+    var changed = false
+    (rootItem +: items.values.toSeq).foreach: parent =>
+      val keep = wanted.getOrElse(parent, Seq.empty).toSet
+      if parent.getChildren.removeIf(child => !keep.contains(child)) then changed = true
+    wanted.foreach: (parent, children) =>
+      val current = parent.getChildren
+      if !current.asScala.corresponds(children)(_ eq _) then
+        changed = true
+        children.zipWithIndex.foreach: (child, index) =>
+          if index >= current.size || (current.get(index) ne child) then
+            current.remove(child)
+            current.add(index, child)
+    items.filterInPlace((id, _) => seen(id))
+    if changed then restore(remembered)
     refreshSelected()
-
-  /**
-   * Updates the emblem of a light, and those of the rooms and groups it is in and has just left.
-   *
-   * @param node     The light whose emblems to update.
-   * @param previous Where the light was before it moved, if it just moved.
-   */
-  private def refreshEmblems(node: LightNode, previous: Option[Location]): Unit =
-    node.emblem.show(node.light.status.toSeq)
-    (node.location.toSeq ++ previous).flatMap(containersAt).distinct.foreach: container =>
-      container.emblem.show(lightsIn(container.delegate).flatMap(_.status))
-
-  /**
-   * Returns the room and, if it has one, the group at a location, if they are shown.
-   *
-   * @param location The location to look up.
-   * @return The room and group at the location that are shown.
-   */
-  private def containersAt(location: Location): Seq[Container] =
-    rooms.get(location.room).toSeq.flatMap(room => room +: location.group.flatMap(room.groups.get).toSeq)
 
   /**
    * Updates [[selectedLight]], [[selectedName]], [[selectedLights]] and [[selectedGroupName]] to match the selected
@@ -185,146 +290,45 @@ class LightingView private (
    * bound to them update.
    */
   private def refreshSelected(): Unit =
-    val chosen = selectionModel().getSelectedItems.asScala.toSeq
-      .filter(_ != null)
-      .sortBy(delegate.getRow)
-      .flatMap(nodes.get)
+    val chosen = selectedNodes
     val only = chosen match
       case Seq(node) => Some(node)
       case _ => None
-    val item = only.collect { case light: LightNode => light }
-    val name = item.flatMap(light => names.get(light.key))
+    val item = only.filter(_.isLight)
+    val name = item.flatMap(node => preferences.name(node.entry.kind.key))
     if selectedNaming.value != name then selectedNaming.value = name
-    val light = item.map(_.light)
+    val light = item.flatMap(_.entry.light)
     if selected.value != light then selected.value = light
     val (members, label) = only match
-      case Some(container: Container) => (lightsIn(container.delegate), Some(labelOf(container)))
+      case Some(node) if !node.isLight => (lightsIn(node.entry), Some(labelOf(node.entry.kind)))
       case Some(_) => (Seq.empty[Light], None)
       case None if chosen.isEmpty => (Seq.empty[Light], None)
       case None =>
-        val found = chosen
-          .flatMap:
-            case light: LightNode => Seq(light.light)
-            case container => lightsIn(container.delegate)
-          .distinctBy(_.macAddress)
+        val found = chosen.flatMap(node => lightsIn(node.entry)).distinctBy(_.macAddress)
         (found, Some(if found.sizeIs == 1 then "1 light selected" else s"${found.size} lights selected"))
     if selectedMembers.value != members then selectedMembers.value = members
     if selectedGroupLabel.value != label then selectedGroupLabel.value = label
+    refreshed()
 
   /**
-   * Returns every light under a tree item, in the order they appear.
+   * Renames what a tree item shows, if its name changed.
    *
-   * @param item The tree item to search.
-   * @return The lights under the item.
-   */
-  private def lightsIn(item: jfxsc.TreeItem[String]): Seq[Light] =
-    item.getChildren.asScala.toSeq.flatMap: child =>
-      nodes.get(child) match
-        case Some(light: LightNode) => Seq(light.light)
-        case _ => lightsIn(child)
-
-  /**
-   * Labels a new node and remembers it by its tree item.
-   *
-   * @tparam N The type of node.
-   * @param node The node to register.
-   * @return The node.
-   */
-  private def register[N <: Node](node: N): N =
-    node.value = labelOf(node)
-    nodes(node.delegate) = node
-    node
-
-  /**
-   * Returns the label of a node: its name if it has one, otherwise its default label.
-   *
-   * @param node The node to label.
-   * @return The label of the node.
-   */
-  private def labelOf(node: Node): String =
-    names.getOrElse(node.key, node.defaultLabel)
-
-  /**
-   * Renames the item a tree item shows, notifying [[onRename]] if its name changed.
-   *
-   * If the new label belongs somewhere else among the item's siblings, the item is moved there once the edit has
-   * finished, so the edit isn't disturbed while the tree view completes it.
+   * The item shows its new label right away, but the preferences are changed once the edit has finished, so moving
+   * the item to where its new label belongs doesn't disturb the edit while the tree view completes it.
    *
    * @param item  The tree item to rename.
-   * @param input The name the user entered, which removes the item's name if it is blank or the default label.
+   * @param input The name the user entered.
    */
-  private def rename(item: jfxsc.TreeItem[String], input: String): Unit =
-    nodes.get(item).foreach: node =>
-      val name = Option(input).map(_.trim).filter(n => n.nonEmpty && n != node.defaultLabel)
-      if names.get(node.key) != name then
-        name match
-          case Some(n) => names(node.key) = n
-          case None => names -= node.key
-        onRename(node.key, name)
-        refreshSelected()
-      node.value = labelOf(node)
-      Platform.runLater(() => resort(node))
-
-  /**
-   * Moves a node to where its label belongs among its siblings, keeping the selection.
-   *
-   * @param node The node to move.
-   */
-  private def resort(node: Node): Unit =
-    Option(node.delegate.getParent).foreach: parent =>
-      val children = parent.getChildren
-      val current = children.indexOf(node.delegate)
-      val target = position(children.asScala.filter(_ ne node.delegate), node)
-      if current != target then
-        val remembered = selectionModel().getSelectedItems.asScala.toList
-        children.remove(node.delegate)
-        children.add(target, node.delegate)
-        restore(remembered)
-        refreshSelected()
-
-  /**
-   * Returns where a node belongs among sibling tree items, which must not include it.
-   *
-   * @param siblings The tree items to place the node among, in order.
-   * @param node     The node to place.
-   * @return The index the node belongs at.
-   */
-  private def position(siblings: collection.Seq[jfxsc.TreeItem[String]], node: Node): Int =
-    val index = siblings.indexWhere(sibling => nodes.get(sibling).exists(compare(node, _) < 0))
-    if index < 0 then siblings.size else index
-
-  /**
-   * Adds a node to the children of a tree item, where its label belongs.
-   *
-   * @param parent The tree item to add the node to.
-   * @param node   The node to add.
-   */
-  private def insert(parent: jfxsc.TreeItem[String], node: Node): Unit =
-    parent.getChildren.add(position(parent.getChildren.asScala, node), node.delegate)
-
-  /**
-   * Compares two sibling nodes: groups come before lights, then nodes are compared by label and finally by key.
-   *
-   * @param left  The first node.
-   * @param right The second node.
-   * @return A negative number, zero or a positive number if the first node comes before, with or after the second.
-   */
-  private def compare(left: Node, right: Node): Int =
-    val rank = Integer.compare(rankOf(left), rankOf(right))
-    if rank != 0 then rank
-    else
-      val label = NaturalOrdering.compare(labelOf(left), labelOf(right))
-      if label != 0 then label else left.key.compareTo(right.key)
-
-  /**
-   * Returns the rank of a node among its siblings: lights come after rooms and groups.
-   *
-   * @param node The node to rank.
-   * @return The rank of the node.
-   */
-  private def rankOf(node: Node): Int = node match
-    case _: LightNode => 1
-    case _ => 0
+  private def rename(item: jfxsc.TreeItem[String], input: String): Unit = item match
+    case node: Node =>
+      val kind = node.entry.kind
+      val entered = Option(input).map(_.trim).filter(_.nonEmpty)
+      val name = kind match
+        case Kind.Virtual(_) => entered.orElse(preferences.name(kind.key))
+        case Kind.Device(_) => entered.filter(_ != kind.defaultLabel)
+      node.setValue(name.getOrElse(kind.defaultLabel))
+      if preferences.name(kind.key) != name then Platform.runLater(() => preferences.rename(kind.key, name))
+    case _ => ()
 
   /**
    * Selects items again after the tree has changed, leaving out any that are no longer in the tree.
@@ -335,14 +339,14 @@ class LightingView private (
    * @param remembered The items that were selected before the change.
    */
   private def restore(remembered: List[jfxsc.TreeItem[String]]): Unit =
-    val selection = selectionModel()
+    val selection = delegate.getSelectionModel
     val kept = remembered.filter(isInTree)
     val current = selection.getSelectedItems.asScala.toList
     if current.size != kept.size || current.zip(kept).exists(_ ne _) then
       restoring = true
       try
         selection.clearSelection()
-        kept.foreach(selection.select)
+        kept.foreach(item => selection.select(item))
       finally restoring = false
 
   /**
@@ -352,57 +356,7 @@ class LightingView private (
    * @return True if the item descends from the root of this tree.
    */
   private def isInTree(item: jfxsc.TreeItem[String]): Boolean =
-    Iterator.iterate(item)(_.getParent).takeWhile(_ != null).contains(rootItem.delegate)
-
-  /**
-   * Adds a light's item to the room or group at a location, creating them if needed.
-   *
-   * @param node     The light to add.
-   * @param location Where to add the light.
-   */
-  private def attach(node: LightNode, location: Location): Unit =
-    val room = rooms.getOrElseUpdate(location.room, {
-      val created = register(RoomNode(location.room))
-      insert(rootItem.delegate, created)
-      created
-    })
-    val container = location.group.fold[Container](room): id =>
-      room.groups.getOrElseUpdate(id, {
-        val created = register(GroupNode(location.room, id))
-        insert(room.delegate, created)
-        created
-      })
-    insert(container.delegate, node)
-    container.lights(node.macAddress) = node
-
-  /**
-   * Removes a light's item from the room or group at a location, leaving any empty containers in place.
-   *
-   * @param node     The light to remove.
-   * @param location Where the light currently is.
-   */
-  private def detach(node: LightNode, location: Location): Unit =
-    val container = rooms.get(location.room).flatMap: room =>
-      location.group.fold[Option[Container]](Some(room))(room.groups.get)
-    container.foreach: found =>
-      found.lights -= node.macAddress
-      found.children -= node.delegate
-
-  /**
-   * Removes the group and room at a location if they no longer contain anything.
-   *
-   * @param location The location to prune.
-   */
-  private def prune(location: Location): Unit =
-    rooms.get(location.room).foreach: room =>
-      location.group.flatMap(room.groups.get).filter(_.lights.isEmpty).foreach: group =>
-        room.groups -= group.group
-        room.children -= group.delegate
-        nodes -= group.delegate
-      if room.groups.isEmpty && room.lights.isEmpty then
-        rooms -= room.room
-        rootItem.children -= room.delegate
-        nodes -= room.delegate
+    Iterator.iterate(item)(_.getParent).takeWhile(_ != null).contains(rootItem)
 
   /**
    * A tree cell that renames its item when the label is double-clicked.
@@ -462,7 +416,7 @@ object LightingView:
   private val Chunks = "\\d+|\\D+".r
 
   /** Orders labels ignoring case, comparing runs of digits by their numeric value. */
-  private val NaturalOrdering: Ordering[String] = (left, right) =>
+  private[ui] val NaturalOrdering: Ordering[String] = (left, right) =>
     val pairs = Chunks.findAllIn(left.toLowerCase).zipAll(Chunks.findAllIn(right.toLowerCase), "", "")
     pairs
       .map: (l, r) =>
@@ -472,69 +426,214 @@ object LightingView:
       .getOrElse(left.compareTo(right))
 
   /**
-   * Where a light belongs in the tree.
+   * Lays out lights by room and group: rooms contain groups followed by lights, and groups contain lights. Lights
+   * without a room are left out, so no room or group is ever empty.
    *
-   * @param room  The room the light is in.
-   * @param group The group within the room the light belongs to, if any.
+   * @param lights The lights to lay out.
+   * @param prefix The prefix of the IDs of the entries, which keeps them unique when the same lights are laid out in
+   *               more than one place.
+   * @return The rooms that hold the lights.
    */
-  private final case class Location(room: Room, group: Option[Group])
+  private[ui] def topology(lights: Iterable[Light], prefix: String = ""): Seq[Entry] =
+    lights.toSeq
+      .flatMap(light => light.room.map(_ -> light))
+      .groupMap(_._1)(_._2)
+      .toSeq
+      .map((room, inRoom) => roomEntry(prefix, room, inRoom))
 
   /**
-   * A tree item that can be renamed, and shows an emblem before its label.
+   * Lays out a room: its groups, followed by its lights that aren't in a group.
    *
-   * @param key          The key the name of this item is stored under.
-   * @param defaultLabel The label of this item when it has no name.
+   * @param prefix The prefix of the IDs of the entries.
+   * @param room   The ID of the room.
+   * @param lights The lights in the room.
+   * @return The room's entry.
    */
-  private sealed abstract class Node(val key: String, val defaultLabel: String) extends TreeItem[String](defaultLabel):
+  private[ui] def roomEntry(prefix: String, room: Room, lights: Seq[Light]): Entry =
+    val groups = lights
+      .flatMap(light => light.group.map(_ -> light))
+      .groupMap(_._1)(_._2)
+      .toSeq
+      .map((group, inGroup) => groupEntry(prefix, room, group, inGroup))
+    val ungrouped = lights.filter(_.group.isEmpty).map(light => lightEntry(prefix, light.macAddress, Some(light)))
+    entry(prefix, Member.RoomMember(room), None, groups ++ ungrouped)
+
+  /**
+   * Lays out a group within a room.
+   *
+   * @param prefix The prefix of the IDs of the entries.
+   * @param room   The ID of the room the group is in.
+   * @param group  The ID of the group.
+   * @param lights The lights in the group.
+   * @return The group's entry.
+   */
+  private[ui] def groupEntry(prefix: String, room: Room, group: Group, lights: Seq[Light]): Entry =
+    val children = lights.map(light => lightEntry(prefix, light.macAddress, Some(light)))
+    entry(prefix, Member.GroupMember(room, group), None, children)
+
+  /**
+   * Lays out a light.
+   *
+   * @param prefix     The prefix of the IDs of the entries.
+   * @param macAddress The MAC address of the light.
+   * @param light      The light, if it has been seen.
+   * @return The light's entry.
+   */
+  private[ui] def lightEntry(prefix: String, macAddress: MacAddress, light: Option[Light]): Entry =
+    entry(prefix, Member.LightMember(macAddress), light, Seq.empty)
+
+  /**
+   * Creates the entry of a room, group or light.
+   *
+   * @param prefix   The prefix of the entry's ID.
+   * @param member   The room, group or light the entry shows.
+   * @param light    The light the entry shows, if it shows one that has been seen.
+   * @param children The entries the entry holds.
+   * @return The entry.
+   */
+  private def entry(prefix: String, member: Member, light: Option[Light], children: Seq[Entry]): Entry =
+    Entry(prefix + member.key, Kind.Device(member), light, children)
+
+  /**
+   * Sorts entries and everything in them: virtual groups first, then rooms, groups and lights, each by label and
+   * finally by key.
+   *
+   * @param entries The entries to sort.
+   * @param labelOf Returns the label of an entry.
+   * @return The sorted entries.
+   */
+  private[ui] def sort(entries: Seq[Entry], labelOf: Kind => String): Seq[Entry] =
+    entries
+      .map(entry => entry.copy(children = sort(entry.children, labelOf)))
+      .sortWith: (left, right) =>
+        val rank = Integer.compare(left.kind.rank, right.kind.rank)
+        if rank != 0 then rank < 0
+        else
+          val label = NaturalOrdering.compare(labelOf(left.kind), labelOf(right.kind))
+          if label != 0 then label < 0 else left.id < right.id
+
+  /**
+   * Returns every light an entry is or holds, in the order they appear and with each light only once.
+   *
+   * @param entry The entry to search.
+   * @return The lights in the entry.
+   */
+  private def lightsIn(entry: Entry): Seq[Light] =
+    def all(current: Entry): Seq[Light] = current.light.toSeq ++ current.children.flatMap(all)
+    all(entry).distinctBy(_.macAddress)
+
+  /**
+   * Creates a menu item.
+   *
+   * @param text   The text of the item, which is shown as it is.
+   * @param action What the item does.
+   * @return The menu item.
+   */
+  private[ui] def menuItem(text: String, action: => Unit): jfxsc.MenuItem =
+    val item = jfxsc.MenuItem(text)
+    item.setMnemonicParsing(false)
+    item.setOnAction(_ => action)
+    item
+
+  /**
+   * Joins sections of menu items, leaving out empty ones and separating the rest.
+   *
+   * @param groups The sections of menu items.
+   * @return The menu items, with separators between the sections.
+   */
+  private[ui] def sections(groups: Seq[jfxsc.MenuItem]*): Seq[jfxsc.MenuItem] =
+    groups.filter(_.nonEmpty).flatMap(section => jfxsc.SeparatorMenuItem() +: section).drop(1)
+
+  /**
+   * What an entry shows.
+   */
+  private[ui] enum Kind:
+
+    /**
+     * A virtual group.
+     *
+     * @param id The ID of the virtual group.
+     */
+    case Virtual(id: Int)
+
+    /**
+     * A room, group or light.
+     *
+     * @param member The room, group or light.
+     */
+    case Device(member: Member)
+
+    /** The key this entry's name is stored under. */
+    def key: String = this match
+      case Virtual(id) => VirtualGroup.nameKey(id)
+      case Device(member) => member.key
+
+    /** The label of this entry when it has no name. */
+    def defaultLabel: String = this match
+      case Virtual(_) => "Untitled Group"
+      case Device(RoomMember(room)) => s"Room: $room"
+      case Device(GroupMember(_, group)) => s"Group: $group"
+      case Device(LightMember(macAddress)) => macAddress
+
+    /** Where this entry sorts among its siblings: virtual groups, then rooms, groups and lights. */
+    def rank: Int = this match
+      case Virtual(_) => 0
+      case Device(RoomMember(_)) => 1
+      case Device(GroupMember(_, _)) => 2
+      case Device(LightMember(_)) => 3
+
+  /**
+   * An item to show in the tree.
+   *
+   * @param id       The ID of the entry, unique within the tree.
+   * @param kind     What the entry shows.
+   * @param light    The light the entry shows, if it shows one that has been seen.
+   * @param children The entries this entry holds, in any order.
+   */
+  private[ui] final case class Entry(id: String, kind: Kind, light: Option[Light], children: Seq[Entry])
+
+  /**
+   * The tree item of an entry, which shows an emblem before its label. Items that can hold others start expanded.
+   *
+   * @param initial The entry when the item was created.
+   */
+  private[ui] final class Node(initial: Entry) extends jfxsc.TreeItem[String](initial.kind.defaultLabel):
+
+    /** The ID of the entry this item shows. */
+    val id: String = initial.id
+
+    /** The latest version of the entry this item shows. */
+    var entry: Entry = initial
 
     /** The emblem that shows what the lights of this item look like. */
     val emblem: Emblem = Emblem(EmblemSize)
 
-    graphic = emblem
+    setGraphic(emblem.delegate)
+    setExpanded(!isLight)
 
-  /**
-   * A tree item that contains lights, which starts expanded.
-   *
-   * @param key          The key the name of this item is stored under.
-   * @param defaultLabel The label of this item when it has no name.
-   */
-  private sealed abstract class Container(key: String, defaultLabel: String) extends Node(key, defaultLabel):
+    /** True if this item shows a light. */
+    def isLight: Boolean = entry.kind match
+      case Kind.Device(LightMember(_)) => true
+      case _ => false
 
-    expanded = true
+    /** The room, group or light this item shows, if it shows one. */
+    def member: Option[Member] = entry.kind match
+      case Kind.Device(member) => Some(member)
+      case _ => None
 
-    /** The lights directly in this item, by MAC address. */
-    val lights: mutable.Map[MacAddress, LightNode] = mutable.HashMap.empty
+    /** The ID of the virtual group this item shows, if it shows one. */
+    def virtualGroup: Option[Int] = entry.kind match
+      case Kind.Virtual(id) => Some(id)
+      case _ => None
 
-  /**
-   * The tree item for a room, which lists its groups before its ungrouped lights.
-   *
-   * @param room The ID of the room.
-   */
-  private final class RoomNode(val room: Room) extends Container(s"room-$room", s"Room: $room"):
+    /** The ID of the virtual group this item is directly in, if it is directly in one. */
+    def owner: Option[Int] = getParent match
+      case parent: Node => parent.virtualGroup
+      case _ => None
 
-    /** The groups in this room, by ID. */
-    val groups: mutable.Map[Group, GroupNode] = mutable.HashMap.empty
-
-  /**
-   * The tree item for a group within a room.
-   *
-   * @param room  The ID of the room the group is in.
-   * @param group The ID of the group.
-   */
-  private final class GroupNode(room: Room, val group: Group) extends Container(s"group-$room-$group", s"Group: $group")
-
-  /**
-   * The tree item for a light, which is kept for as long as the view exists.
-   *
-   * @param initial The light when it was first seen.
-   */
-  private final class LightNode(initial: Light) extends Node(s"light-${initial.macAddress}", initial.macAddress):
-
-    /** The MAC address of this light. */
-    val macAddress: MacAddress = initial.macAddress
-
-    /** The latest version of this light. */
-    var light: Light = initial
-
-    /** Where this light is in the tree, or none if it isn't shown. */
-    var location: Option[Location] = None
+    /** The ID of the virtual group this item shows or is somewhere in, if any. */
+    def enclosingGroup: Option[Int] =
+      Iterator.iterate[jfxsc.TreeItem[String]](this)(_.getParent)
+        .takeWhile(_ != null)
+        .collect { case node: Node => node.virtualGroup }
+        .collectFirst { case Some(id) => id }

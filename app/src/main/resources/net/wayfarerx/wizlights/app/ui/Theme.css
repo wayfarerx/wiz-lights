@@ -60,6 +60,33 @@
     -fx-text-fill: -wl-faint;
 }
 
+/* The tabs of a TabBar. 1em is 14px in the tab buttons, whose own font is that size. */
+.themed .tab-bar {
+    -fx-border-color: -wl-border;
+    -fx-border-width: 0 0 1 0;
+}
+
+.themed .tab-button {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-border-color: transparent;
+    -fx-border-width: 0 0 3 0;
+    -fx-padding: 0.7143em 0.8571em 0.7143em 0.8571em;
+    -fx-font-size: 1.0769em;
+    -fx-font-weight: bold;
+    -fx-text-fill: -wl-muted;
+}
+
+.themed .tab-button:hover {
+    -fx-text-fill: -wl-text;
+}
+
+/*noinspection CssInvalidPseudoSelector*/
+.themed .tab-button:selected {
+    -fx-border-color: -wl-accent;
+    -fx-text-fill: -wl-text;
+}
+
 /* The swatch of an emblem, which shows roughly what lights look like. Its fill is set in code. */
 /*noinspection CssUnknownProperty*/
 .themed .swatch {

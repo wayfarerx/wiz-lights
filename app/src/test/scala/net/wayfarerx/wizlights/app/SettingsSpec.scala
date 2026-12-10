@@ -72,7 +72,7 @@ object SettingsSpec extends ZIOSpecDefault:
       for
         root <- directory
         file = root.resolve("missing").resolve("settings.properties")
-        _ <- ZIO.scoped(Settings.make(file).flatMap(_.rename("room-1", Some("Kitchen"))))
+        _ <- ZIO.scoped(Settings.make(file).flatMap(_.set("room-1", Some("Kitchen"))))
         saved <- ZIO.scoped(Settings.make(file).flatMap(_.get))
       yield assertTrue(saved == Map("room-1" -> "Kitchen"))
   )

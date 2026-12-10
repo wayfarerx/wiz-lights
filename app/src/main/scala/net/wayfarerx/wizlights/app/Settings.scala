@@ -29,50 +29,50 @@ import scala.util.Using
 import zio.{IO, Queue, Ref, Scope, Task, UIO, URIO, ZIO}
 
 /**
- * The settings the user has made in the application, kept in a properties file. For now, these are the names the user
- * has given to rooms, groups and lights, stored under the keys `room-<room>`, `group-<room>-<group>` and
- * `light-<MAC address>`.
+ * The settings the user has made in the application, kept in a properties file: the names the user has given to rooms,
+ * groups and lights, stored under the keys `room-<room>`, `group-<room>-<group>` and `light-<MAC address>`, and the
+ * user's virtual groups, stored as described by [[VirtualGroup]].
  *
  * Settings are held in memory and written back to the file in the background whenever they change. Changes made while a
  * write is in progress are combined into the next one, and any change still pending when the scope closes is written
  * before it finishes. Each write replaces the whole file atomically, so it is never left half written.
  *
  * @param file    The properties file that holds the settings.
- * @param names   The current names, by key.
+ * @param values  The current settings, by key.
  * @param pending Holds one element while there are changes that haven't been written yet.
  */
-final class Settings private (file: Path, names: Ref[Map[String, String]], pending: Queue[Unit]):
+final class Settings private (file: Path, values: Ref[Map[String, String]], pending: Queue[Unit]):
 
-  /** Returns every name, by key. */
-  def get: UIO[Map[String, String]] = names.get
+  /** Returns every setting, by key. */
+  def get: UIO[Map[String, String]] = values.get
 
   /**
-   * Gives an item a name, or removes its name, and schedules a write if anything changed.
+   * Changes or removes a setting, and schedules a write if anything changed.
    *
-   * @param key  The key of the item to name.
-   * @param name The new name of the item, or none to remove its name.
+   * @param key   The key of the setting.
+   * @param value The new value of the setting, or none to remove it.
    */
-  def rename(key: String, name: Option[String]): UIO[Unit] =
-    names
+  def set(key: String, value: Option[String]): UIO[Unit] =
+    values
       .modify: current =>
-        val next = name.fold(current - key)(current.updated(key, _))
+        val next = value.fold(current - key)(current.updated(key, _))
         (next != current, next)
       .flatMap(changed => pending.offer(()).when(changed))
       .unit
 
-  /** Writes the names to the file each time they change, until interrupted. */
+  /** Writes the settings to the file each time they change, until interrupted. */
   private def saveAll: UIO[Nothing] =
     ZIO.uninterruptibleMask(restore => restore(pending.take) *> save).forever
 
-  /** Writes the names to the file if there are changes that haven't been written yet. */
+  /** Writes the settings to the file if there are changes that haven't been written yet. */
   private def flush: UIO[Unit] =
     pending.poll.flatMap(ZIO.foreachDiscard(_)(_ => save))
 
-  /** Writes the current names to the file, logging any failure. */
+  /** Writes the current settings to the file, logging any failure. */
   private def save: UIO[Unit] =
-    names.get
+    values.get
       .flatMap(Settings.write(file, _))
-      .catchAllCause(ZIO.logWarningCause(s"Unable to save names to $file.", _))
+      .catchAllCause(ZIO.logWarningCause(s"Unable to save settings to $file.", _))
 
 /**
  * Factory for settings.
@@ -90,7 +90,8 @@ object Settings:
     else Paths.get(home, ".wx-wiz-lights.properties")
 
   /** The comment written at the top of the file. */
-  private val Comment = "WiZ Lights names: room-<room>, group-<room>-<group> and light-<MAC address>."
+  private val Comment =
+    "WiZ Lights names (room-<room>, group-<room>-<group>, light-<MAC>) and groups (virtual-<id>, virtual-<id>-members)."
 
   /**
    * Loads the settings from a file and keeps it up to date while the scope is open.
@@ -104,9 +105,9 @@ object Settings:
   def make(file: Path = DefaultFile): URIO[Scope, Settings] =
     for
       loaded <- read(file).catchAll(setAside(file, _))
-      names <- Ref.make(loaded)
+      values <- Ref.make(loaded)
       pending <- Queue.sliding[Unit](1)
-      result = Settings(file, names, pending)
+      result = Settings(file, values, pending)
       _ <- ZIO.addFinalizer(result.flush)
       _ <- result.saveAll.forkScoped
     yield result
@@ -127,8 +128,8 @@ object Settings:
       .attemptBlocking(Files.move(file, aside, REPLACE_EXISTING))
       .foldZIO(
         thrown =>
-          ZIO.logWarning(s"$reason. Starting without names, which may replace it: ${thrown.getMessage}"),
-        _ => ZIO.logWarning(s"$reason. Starting without names, and moved it to $aside.")
+          ZIO.logWarning(s"$reason. Starting without settings, which may replace it: ${thrown.getMessage}"),
+        _ => ZIO.logWarning(s"$reason. Starting without settings, and moved it to $aside.")
       )
       .as(Map.empty)
 
@@ -148,22 +149,22 @@ object Settings:
     .mapError(thrown => IOException(s"Unable to read the settings in $file: ${thrown.getMessage}", thrown))
 
   /**
-   * Replaces the contents of a properties file with names on a blocking thread.
+   * Replaces the contents of a properties file with settings on a blocking thread.
    *
-   * The names are written to a temporary file next to the target, which is then moved over it. If the file is a
+   * The settings are written to a temporary file next to the target, which is then moved over it. If the file is a
    * symbolic link, the file it links to is replaced instead of the link. The directory that holds the file is created
    * if it doesn't exist.
    *
-   * @param file  The properties file to write.
-   * @param names The names to write, by key.
+   * @param file   The properties file to write.
+   * @param values The settings to write, by key.
    */
-  private def write(file: Path, names: Map[String, String]): Task[Unit] =
+  private def write(file: Path, values: Map[String, String]): Task[Unit] =
     ZIO.attemptBlocking:
       val target = if Files.isSymbolicLink(file) then file.toRealPath() else file
       Option(target.getParent).foreach(Files.createDirectories(_))
       val temporary = target.resolveSibling(s"${target.getFileName}.tmp")
       val properties = Properties()
-      names.foreach((key, name) => properties.setProperty(key, name))
+      values.foreach((key, value) => properties.setProperty(key, value))
       Using.resource(Files.newBufferedWriter(temporary, UTF_8))(properties.store(_, Comment))
       Files.move(temporary, target, REPLACE_EXISTING, ATOMIC_MOVE)
     .unit
