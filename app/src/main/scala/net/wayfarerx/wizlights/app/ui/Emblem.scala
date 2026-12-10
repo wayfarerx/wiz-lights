@@ -51,6 +51,18 @@ final class Emblem(size: Double) extends StackPane:
   private val swatch = new Circle:
     radius = size * SwatchRatio
 
+  /**
+   * The inline style of the swatch of lights that are all off: a dotted outline whose dots and gaps grow with the
+   * emblem and fit evenly around it. It is inline because it is sized in code, and inline styles override the theme.
+   */
+  private val offStyle =
+    val radius = size * SwatchRatio
+    val width = math.max(OffMinWidth, size * OffWidthRatio)
+    val dots = math.max(OffMinDots, (2 * math.Pi * radius / (width * OffSpacing)).round.toInt)
+    val gap = 2 * math.Pi * radius / dots
+    s"-fx-stroke: -wl-text; -fx-stroke-width: $width; -fx-stroke-dash-array: 0.01 ${gap - 0.01}; " +
+      "-fx-stroke-line-cap: round;"
+
   /** The scene whose icon is shown in place of the swatch, if any. */
   private var shownScene: Option[Scene] = None
 
@@ -71,18 +83,21 @@ final class Emblem(size: Double) extends StackPane:
     showScene(agreed(enabled.map(selectionOf)).collect { case Selection.Chosen(chosen) => chosen })
 
   /**
-   * Updates the swatch to show the statuses of some lights. It is empty and dashed if no status is known, dark if no
-   * light is on, and otherwise drawn as [[fill]] describes, glowing with the color of the first light that is on.
+   * Updates the swatch to show the statuses of some lights. It is empty and dashed if no status is known, an empty
+   * dotted outline if no light is on, and otherwise drawn as [[fill]] describes, glowing with the color of the first
+   * light that is on.
    *
    * @param statuses The known statuses of the lights.
    */
   def showSwatch(statuses: Seq[Status]): Unit =
     val enabled = statuses.collect { case on: Status.Enabled => on }
-    val paint = fill(statuses, enabled)
+    val paint = fill(enabled)
     if swatch.fill.value != paint.delegate then swatch.fill = paint
     val color = enabled.headOption.fold(Paint.Transparent)(shine)
     if glow.color.value != color.delegate then glow.color = color
     swatch.effect.value = if enabled.nonEmpty then glow.delegate else null
+    val style = if statuses.nonEmpty && enabled.isEmpty then offStyle else ""
+    if swatch.style.value != style then swatch.style = style
     Theme.restyle(swatch, "swatch" +: Option.when(statuses.isEmpty)("swatch-unknown").toSeq*)
 
   /**
@@ -107,11 +122,20 @@ object Emblem:
   /** The radius of the swatch's glow, as a fraction of the size of the emblem. */
   private val GlowRatio = 28.0 / 72
 
+  /** The width of the dotted outline of lights that are off, as a fraction of the size of the emblem. */
+  private val OffWidthRatio = 3.0 / 72
+
+  /** The narrowest the dotted outline of lights that are off may be, so it stays visible in small emblems. */
+  private val OffMinWidth = 2.0
+
+  /** The distance between the centers of the dots of lights that are off, as a multiple of the outline's width. */
+  private val OffSpacing = 2.5
+
+  /** The fewest dots the outline of lights that are off may have, so it still reads as a circle. */
+  private val OffMinDots = 10
+
   /** The pattern that finds the path data in an icon's SVG file. */
   private val IconPath = """\sd="([^"]+)"""".r
-
-  /** The color of a light that is reachable but switched off. */
-  private val OffColor = Paint.rgb(58, 62, 70)
 
   /**
    * The width and height of the view box the icons' paths are drawn in. Each path is scaled from this square to the
@@ -353,17 +377,15 @@ object Emblem:
   /**
    * Returns the fill of the swatch for some lights.
    *
-   * The swatch is empty if no light's status is known, and dark if none is on. Lights that agree on a mode are drawn
+   * The swatch is empty if no light's status is known or none is on. Lights that agree on a mode are drawn
    * the way that mode looks, with a gradient for a scene of several colors. Lights that don't agree are drawn as a
    * gradient of the colors they shine with.
    *
-   * @param statuses The known statuses of the lights.
-   * @param enabled  The statuses of the lights that are on.
+   * @param enabled The statuses of the lights that are on.
    * @return The fill of the swatch.
    */
-  private def fill(statuses: Seq[Status], enabled: Seq[Status.Enabled]): scalafx.scene.paint.Paint =
-    if statuses.isEmpty then Paint.Transparent
-    else if enabled.isEmpty then OffColor
+  private def fill(enabled: Seq[Status.Enabled]): scalafx.scene.paint.Paint =
+    if enabled.isEmpty then Paint.Transparent
     else agreed(enabled.map(selectionOf)) match
       case Some(Selection.Chosen(scene)) if sceneColors(scene).sizeIs > 1 => gradient(sceneColors(scene))
       case Some(_) => shine(enabled.head)
