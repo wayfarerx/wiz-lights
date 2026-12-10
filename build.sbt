@@ -1,5 +1,5 @@
 ThisBuild / organization := "net.wayfarerx"
-ThisBuild / version := "0.1.0-SNAPSHOT"
+ThisBuild / version := "1.0.0-SNAPSHOT"
 ThisBuild / scalaVersion := "3.10.1"
 
 lazy val catsVersion = "2.13.0"
@@ -81,12 +81,36 @@ lazy val backend = (project in file("backend"))
   ).dependsOn(apiJVM)
 
 /**
+ * The options the desktop application passes to the JVM, both when it is run by sbt and from its launcher.
+ *
+ * JavaFX loads native libraries, and Scala and Netty use `sun.misc.Unsafe`, both of which JDK 24+ warns about on
+ * startup unless they are allowed.
+ */
+lazy val AppJavaOptions = Seq(
+  "--enable-native-access=ALL-UNNAMED",
+  "--sun-misc-unsafe-memory-access=allow"
+)
+
+/**
  * The project that defines the desktop application.
+ *
+ * `app/jpackageAppImage` builds `WiZ Lights.app` and `app/jpackageDmg` builds a disk image that holds it, both under
+ * `app/target/jpackage`. They run on macOS and target the architecture of the JDK that runs sbt.
  */
 lazy val app = (project in file("app"))
+  .enablePlugins(JPackagePlugin)
   .settings(
     name := "wiz-lights-app",
     fork := true,
+    Compile / mainClass := Some("net.wayfarerx.wizlights.app.main.Main"),
+    jpackageName := "WiZ Lights",
+    jpackageIdentifier := "net.wayfarerx.wizlights",
+    jpackageVendor := "wayfarerx.net",
+    jpackageCopyright := "Copyright (c) 2026 wayfarerx.net",
+    jpackageDescription := "Controls WiZ Connected lights on the local network.",
+    jpackageIcon := jpackageResources.value / "wiz-lights.icns",
+    run / javaOptions ++= AppJavaOptions,
+    jpackageJavaOptions := AppJavaOptions,
     libraryDependencies ++= Seq(
       ScalaFx,
       Zio,

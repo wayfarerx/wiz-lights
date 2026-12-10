@@ -28,7 +28,7 @@ import scalafx.scene.control.SelectionMode
 import scalafx.scene.input.KeyCode
 import scalafx.scene.layout.{BorderPane, StackPane}
 import scalafx.stage.Stage
-import zio.{Clock, Queue, RIO, Ref, Scope, Task, URIO, ZIO, ZIOAppDefault, ZLayer}
+import zio.{Clock, Queue, RIO, Ref, Scope, Task, URIO, ZIO, ZIOAppArgs, ZIOAppDefault, ZLayer}
 import zio.stream.UStream
 import backend.Configuration
 import backend.main.LightingLive
@@ -42,6 +42,9 @@ import ui.{LightView, LightingView, LightsView, Theme}
  */
 object Main extends ZIOAppDefault:
 
+  /* Log to a file when running as a packaged application. */
+  override val bootstrap: ZLayer[ZIOAppArgs, Any, Any] = Logging.layer()
+
   /* Start the lighting service and the JavaFX platform, then run until the user interface closes. */
   override def run: Task[Unit] =
     lighting.provide(
@@ -50,6 +53,15 @@ object Main extends ZIOAppDefault:
       NetworkLive.layer,
       LightingLive.layer
     )
+
+  /**
+   * JavaFX's logger, held so the filter set on it by [[startup]] isn't lost if the logging framework only holds it
+   * weakly.
+   */
+  private val javaFxLogger = java.util.logging.Logger.getLogger("javafx")
+
+  /** The start of the warning JavaFX logs when it is loaded from the classpath. */
+  private val UnsupportedConfiguration = "Unsupported JavaFX configuration"
 
   /** Runs the user interface while the lighting service is available, so it starts before and closes after it. */
   private def lighting: RIO[Lighting, Unit] =
@@ -64,9 +76,17 @@ object Main extends ZIOAppDefault:
   private def platform: RIO[Scope, Unit] =
     ZIO.acquireRelease(startup)(_ => ZIO.succeed(Platform.runLater(Platform.exit())))
 
-  /** Starts the JavaFX platform, completing once it is ready to run user interface code. */
+  /**
+   * Starts the JavaFX platform, completing once it is ready to run user interface code.
+   *
+   * JavaFX warns that it doesn't support being loaded from the classpath, as the application is, so that warning is
+   * filtered out of JavaFX's log. Its other messages are still logged.
+   */
   private def startup: Task[Unit] =
-    ZIO.succeed(Platform.implicitExit = false) *> ZIO.async: callback =>
+    ZIO.succeed:
+      javaFxLogger.setFilter(record => !String.valueOf(record.getMessage).startsWith(UnsupportedConfiguration))
+      Platform.implicitExit = false
+    *> ZIO.async: callback =>
       try Platform.startup(() => callback(ZIO.unit))
       catch case NonFatal(thrown) => callback(ZIO.fail(thrown))
 

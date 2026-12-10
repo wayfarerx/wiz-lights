@@ -5,24 +5,31 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## IMPORTANT
 
 - **Never use `zio.Unsafe`** (including `Unsafe.unsafe` and `runtime.unsafe.*`). If you think you have to, stop and ask the user before writing any code that uses it.
+- **Leave no IDE warnings.** Code you write or change must have no IntelliJ warnings, not just compile cleanly. Before finishing, run the IDE inspections (`mcp__idea__get_file_problems` with `errorsOnly: false`, and a longer `timeout` if it times out) on every file you touched, including `build.sbt` and `project/*.scala`, and fix what they report. Common causes here: `Spec` overrides without the `Spec[TestEnvironment & Scope, Any]` type annotation, Java methods passed by eta-expansion instead of a lambda, and Scala 2 syntax (`import x._`, `Setting[_]`) in `project/`, which sbt compiles with `-Xsource:3`, so use `*` and `?` there.
 
 ## Project
 
-Scala 3 infrastructure for controlling WiZ Connected smart lights over their local UDP JSON-RPC protocol. Built with
-sbt, ZIO 2 (effects, layers, streams), circe (JSON), and Netty (UDP sockets).
+Scala 3 infrastructure for controlling WiZ Connected smart lights over their local UDP JSON-RPC protocol, plus a
+ScalaFX desktop app that is packaged as a macOS application. Built with sbt, ZIO 2 (effects, layers, streams), circe
+(JSON), Netty (UDP sockets) and ScalaFX/JavaFX (UI).
 
 ## Commands
 
 ```bash
 sbt compile                     # compile all modules
 sbt test                        # run all tests (zio-test)
-sbt backend/test                # test one module (apiJVM, apiJS, backend)
+sbt backend/test                # test one module (apiJVM, apiJS, backend, app)
 sbt "backend/testOnly *RequestSpec"                       # run a single spec
 sbt "apiJVM/testOnly *BrightnessSpec -- -t \"from\""      # run tests whose name matches
 sbt coverage test coverageReport                          # scoverage report
+sbt app/run                     # run the desktop app (forked)
+sbt app/jpackageAppImage        # build app/target/jpackage/image/WiZ Lights.app (macOS only)
+sbt app/jpackageDmg             # build app/target/jpackage/dmg/WiZ Lights-<version>.dmg (macOS only)
 ```
 
 No formatter or linter is configured.
+
+`apiJS` tests run on Node.js, so `sbt test` fails in `apiJS` if the local `node` is broken (for example, after a Homebrew ICU upgrade). Test the JVM modules individually in that case.
 
 If tests fail with `NoClassDefFoundError` right after a clean, an IDE build (e.g. IntelliJ's sbt shell) may be writing to `target/` at the same time. Rerun without cleaning.
 
@@ -33,8 +40,7 @@ platform-neutral (no `java.net`, Netty, etc.). Contains:
   - `model`: domain values (`Light`, `MacAddress`, `Brightness`, `Color`, `Scene`, `Update`, …).
   - `service.Lighting`: the public service trait. It has many `update`/`updateAll` overloads, disambiguated with `@targetName`, and they all reduce to `updateAll(macs, Update)`.
 - **backend** (`net.wayfarerx.wizlights.backend`): JVM implementation of `Lighting`. Depends on `apiJVM`.
-- **app**: work in progress. Ignore how this file describes this module unless asked, until the user says it is fleshed
- out enough to document.
+- **app** (`net.wayfarerx.wizlights.app`): the ScalaFX desktop app. Depends on `backend`. See "Desktop app" below.
 - **server** (`net.wayfarerx.wizlights.server`): planned zio-http front end that will depend on `backend`. It is not yet defined in `build.sbt`.
 
 ## Code conventions
@@ -45,7 +51,26 @@ platform-neutral (no `java.net`, Netty, etc.). Contains:
 - Most public service methods return `UIO`. Errors are logged (`ZIO.logWarning`/`logInfoCause`) and swallowed instead of being surfaced. Long-running loops also catch defects (`catchAllCause` + `logErrorCause`) per message or per run, so one failure can't stop them for good.
 - Scala 3 syntax throughout: braceless indentation, `then`/`do`, `for … yield` with `=` bindings. All sources start with the Apache 2.0 license header and use chained package clauses (`package net.wayfarerx.wizlights` / `package backend` / `package main`).
 - Public and private members have Scaladoc. Overridden methods in implementations use a short `/* ... */` comment instead.
-- Tests are `object XSpec extends ZIOSpecDefault` and use `suite`/`test`/`assertTrue`. Each model type has a matching spec, as do `Configuration`, `protocol` (`RequestSpec`, `ResponseSpec`) and `network` (`NetworkSpec`, `SocketSpec`, `TopologySpec`, `InterfaceSpec`). The `main` package has `DispatcherSpec`, which drives the dispatcher with a recording `Network` fake and `TestClock`.
+- Tests are `object XSpec extends ZIOSpecDefault` and use `suite`/`test`/`assertTrue`. Each model type has a matching spec, as do `Configuration`, `protocol` (`RequestSpec`, `ResponseSpec`) and `network` (`NetworkSpec`, `SocketSpec`, `TopologySpec`, `InterfaceSpec`). The `main` package has `DispatcherSpec`, which drives the dispatcher with a recording `Network` fake and `TestClock`. The app has `SettingsSpec`, which uses temporary directories. The UI has no tests.
+
+## Desktop app
+
+`app` is a single-window ScalaFX app. The build sets `fork := true`, and `Compile / mainClass` is `app.main.Main`.
+
+- **`main.Main`** (`ZIOAppDefault`): `bootstrap` is `Logging.layer()`. `run` provides `LightingLive` and its layers, starts the JavaFX platform with `Platform.startup` (with `implicitExit = false`; the app doesn't extend `javafx.application.Application`, which is why JavaFX can load from the classpath), shows the window and runs until it is hidden. The scopes then close in order: queued renames and settings are saved, `Platform.exit` is queued, and finally `LightingLive` deregisters from the lights. All JavaFX work goes through `Platform.runLater`. Lights from `Lighting.subscribe` are batched into one JavaFX task at a time. Renames and user changes go through an `Inbox`, which queues values from the JavaFX thread to a fiber so that thread never waits on an effect.
+- **`Settings`**: names the user gave to rooms, groups and lights (`room-<room>`, `group-<room>-<group>`, `light-<MAC>`), held in a properties file at `~/Library/Application Support/WiZ Lights/settings.properties` on macOS (`~/.wx-wiz-lights.properties` elsewhere). It is saved in the background with atomic replaces, and the directory is created as needed. `make` is a `URIO`: if the file can't be read, it is moved to `<name>.unreadable`, a warning is logged, and the app starts with no names, so it always starts.
+- **`Logging`**: when the app runs from a jpackage launcher (the `jpackage.app-path` property is set) on macOS, ZIO's console logger is replaced and `System.out`/`System.err` are redirected to `~/Library/Logs/WiZ Lights/wiz-lights.log`. The previous run's log is kept as `wiz-lights.old.log`. Otherwise nothing changes.
+- **Console noise**: keep startup quiet. `AppJavaOptions` in `build.sbt` (`--enable-native-access=ALL-UNNAMED`, `--sun-misc-unsafe-memory-access=allow`) is passed both to `run` and to the packaged launcher to silence JDK 24+ warnings. `Main` filters JavaFX's "Unsupported JavaFX configuration" warning out of the `javafx` JUL logger, holding the logger strongly so the filter survives. Don't add informational log lines for routine events.
+- **`ui`**: `LightingView` (the tree of rooms, groups and lights, labeled with user names and sorted naturally), `LightView` (one light) and `LightsView` (a room, group or multi-selection), both built on `LightCard` (status and controls, with a debouncer in front of changes). Also `ColorEditor`, `DeviceView` (device details dialog), `Emblem` (swatch or scene icon), `TabBar`, and `Theme` (shared stylesheet and `scaled` sizes relative to the default font). The CSS and the Material Symbols SVG icons are under `app/src/main/resources/net/wayfarerx/wizlights/app/ui`.
+
+### Packaging
+
+`project/JPackagePlugin.scala` is a local sbt `AutoPlugin` enabled on `app`. It uses no third-party plugins, and the JDK tools come from `javaHome` or the JDK running sbt.
+- `jpackageInput` copies `Runtime / fullClasspathAsJars` into `app/target/jpackage/input`. `jpackageModules` runs `jdeps --print-module-deps` on those jars, which currently finds `java.base, java.desktop, java.logging, jdk.jfr, jdk.management, jdk.unsupported`. Add any modules that are only loaded reflectively to `jpackageExtraModules`.
+- `jpackageAppImage` runs `jpackage --type app-image` with a jlinked, stripped runtime. `jpackageDmg` wraps that image in a disk image. The app's settings (`jpackageName` "WiZ Lights", the `net.wayfarerx.wizlights` identifier, the icon and the copyright) are in `build.sbt`.
+- `jpackageAppVersion` is `version` without its qualifier. macOS needs the first number to be at least 1, so the build version is `1.0.0-SNAPSHOT`.
+- `app/src/package/macos` is the `--resource-dir`. It holds `wiz-lights.icns` and `Info.plist`, which is jpackage's `Info-lite.plist.template` (with `DEPLOY_*` tokens) changed to set `LSMinimumSystemVersion` 11.0 (the minimum that JDK 25 and JavaFX 27 binaries are built for), drop the microphone description, and add `NSLocalNetworkUsageDescription` (needed for LAN UDP on macOS 15+).
+- The app is Intel-only: Coursier picks the JavaFX native jars (`-mac` vs `-mac-aarch64`) for the architecture of the JDK running sbt, which is x86_64 here. The app is ad-hoc signed only, with no Developer ID signing or notarization yet.
 
 ## Backend architecture
 

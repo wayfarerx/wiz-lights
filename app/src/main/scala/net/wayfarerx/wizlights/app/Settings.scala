@@ -26,7 +26,7 @@ import java.util.Properties
 import scala.jdk.CollectionConverters.*
 import scala.util.Using
 
-import zio.{IO, Queue, Ref, Scope, Task, UIO, ZIO}
+import zio.{IO, Queue, Ref, Scope, Task, UIO, URIO, ZIO}
 
 /**
  * The settings the user has made in the application, kept in a properties file. For now, these are the names the user
@@ -79,8 +79,15 @@ final class Settings private (file: Path, names: Ref[Map[String, String]], pendi
  */
 object Settings:
 
-  /** The file that holds the settings by default: `.wx-wiz-lights.properties` in the user's home directory. */
-  def DefaultFile: Path = Paths.get(java.lang.System.getProperty("user.home"), ".wx-wiz-lights.properties")
+  /**
+   * The file that holds the settings by default: `WiZ Lights/settings.properties` in the user's application support
+   * directory on macOS, and `.wx-wiz-lights.properties` in the user's home directory elsewhere.
+   */
+  def DefaultFile: Path =
+    val home = java.lang.System.getProperty("user.home")
+    if java.lang.System.getProperty("os.name", "").startsWith("Mac") then
+      Paths.get(home, "Library", "Application Support", "WiZ Lights", "settings.properties")
+    else Paths.get(home, ".wx-wiz-lights.properties")
 
   /** The comment written at the top of the file. */
   private val Comment = "WiZ Lights names: room-<room>, group-<room>-<group> and light-<MAC address>."
@@ -89,20 +96,41 @@ object Settings:
    * Loads the settings from a file and keeps it up to date while the scope is open.
    *
    * A missing file holds no settings. A file that exists but can't be read, because of its permissions, its encoding
-   * or a malformed escape, fails instead, so the application refuses to start rather than overwrite it.
+   * or a malformed escape, is logged and set aside, and the settings start empty, so the application always starts.
    *
    * @param file The properties file that holds the settings.
-   * @return The settings loaded from the file, or an error that names the file if it can't be read.
+   * @return The settings loaded from the file, or empty settings if it doesn't exist or can't be read.
    */
-  def make(file: Path = DefaultFile): ZIO[Scope, IOException, Settings] =
+  def make(file: Path = DefaultFile): URIO[Scope, Settings] =
     for
-      loaded <- read(file)
+      loaded <- read(file).catchAll(setAside(file, _))
       names <- Ref.make(loaded)
       pending <- Queue.sliding[Unit](1)
       result = Settings(file, names, pending)
       _ <- ZIO.addFinalizer(result.flush)
       _ <- result.saveAll.forkScoped
     yield result
+
+  /**
+   * Moves a settings file that can't be read to `<name>.unreadable` on a blocking thread, replacing any older one, so
+   * saving new settings doesn't overwrite it. The failure to read it is logged, along with where it was moved or why it
+   * couldn't be.
+   *
+   * @param file  The properties file that couldn't be read.
+   * @param error The reason it couldn't be read.
+   * @return No settings.
+   */
+  private def setAside(file: Path, error: IOException): UIO[Map[String, String]] =
+    val aside = file.resolveSibling(s"${file.getFileName}.unreadable")
+    val reason = error.getMessage.stripSuffix(".")
+    ZIO
+      .attemptBlocking(Files.move(file, aside, REPLACE_EXISTING))
+      .foldZIO(
+        thrown =>
+          ZIO.logWarning(s"$reason. Starting without names, which may replace it: ${thrown.getMessage}"),
+        _ => ZIO.logWarning(s"$reason. Starting without names, and moved it to $aside.")
+      )
+      .as(Map.empty)
 
   /**
    * Reads settings from a properties file on a blocking thread.
@@ -123,7 +151,8 @@ object Settings:
    * Replaces the contents of a properties file with names on a blocking thread.
    *
    * The names are written to a temporary file next to the target, which is then moved over it. If the file is a
-   * symbolic link, the file it links to is replaced instead of the link.
+   * symbolic link, the file it links to is replaced instead of the link. The directory that holds the file is created
+   * if it doesn't exist.
    *
    * @param file  The properties file to write.
    * @param names The names to write, by key.
@@ -131,6 +160,7 @@ object Settings:
   private def write(file: Path, names: Map[String, String]): Task[Unit] =
     ZIO.attemptBlocking:
       val target = if Files.isSymbolicLink(file) then file.toRealPath() else file
+      Option(target.getParent).foreach(Files.createDirectories(_))
       val temporary = target.resolveSibling(s"${target.getFileName}.tmp")
       val properties = Properties()
       names.foreach((key, name) => properties.setProperty(key, name))
