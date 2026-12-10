@@ -757,7 +757,7 @@ object LightCard:
       children = buttons
 
   /**
-   * Creates a button that shows a scene: its icon, filled with the scene's colors, above its name. The view decides
+   * Creates a button that shows a scene: its emoji, on a halo of the scene's colors, above its name. The view decides
    * what pressing it does.
    *
    * The contents fill the button's square. The icon is kept at least [[IconGap]] above the name, and the space left
@@ -768,7 +768,7 @@ object LightCard:
    * @return The button.
    */
   private def sceneButton(scene: Scene): Button =
-    val icon = sceneIcon(scene, IconSize)
+    val icon = sceneIcon(scene, IconSize, halo = true)
     val name = scene.name
     def space(least: Double = 0): Region =
       new Region:

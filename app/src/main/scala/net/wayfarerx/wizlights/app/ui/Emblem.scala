@@ -17,8 +17,18 @@ package net.wayfarerx.wizlights
 package app
 package ui
 
+import javax.xml.XMLConstants
+import javax.xml.parsers.DocumentBuilderFactory
+
+import scala.collection.concurrent.TrieMap
 import scala.io.Source
 import scala.util.Using
+
+import javafx.scene.Group
+import javafx.scene.shape as jfxs
+import javafx.scene.shape.FillRule
+import javafx.scene.transform as jfxt
+import org.w3c.dom.Element
 
 import scalafx.scene.effect.DropShadow
 import scalafx.scene.layout.{Pane, StackPane}
@@ -30,7 +40,7 @@ import model.{Color, Scene, Status, Temperature}
 
 /**
  * Shows what one or more lights look like, at any size: a swatch of their colors, glowing while any of them is on, or,
- * while every light that is on shows the same scene, that scene's icon in the colors of its button.
+ * while every light that is on shows the same scene, that scene's icon.
  *
  * The swatch is drawn with [[showSwatch]] and the scene with [[showScene]], so a view can decide which scene to show,
  * such as one the user has just chosen. [[show]] does both from the lights' statuses alone. The emblem is themed, so
@@ -101,8 +111,8 @@ final class Emblem(size: Double) extends StackPane:
     Theme.restyle(swatch, "swatch" +: Option.when(statuses.isEmpty)("swatch-unknown").toSeq*)
 
   /**
-   * Shows the icon of a scene in place of the swatch, filled with the scene's colors as on its button, or shows the
-   * swatch if there is no scene. The icon is only rebuilt when the scene changes.
+   * Shows the icon of a scene in place of the swatch, or shows the swatch if there is no scene. The icon is only rebuilt
+   * when the scene changes.
    *
    * @param chosen The scene to show, or none to show the swatch.
    */
@@ -133,6 +143,15 @@ object Emblem:
 
   /** The fewest dots the outline of lights that are off may have, so it still reads as a circle. */
   private val OffMinDots = 10
+
+  /** The emoji icons that have been read, by name, so each file is only read once. */
+  private val Emojis = TrieMap.empty[String, EmojiIcon]
+
+  /** The size of an emoji on a halo, as a fraction of the size of the halo. */
+  private val HaloEmojiRatio = 0.7
+
+  /** The color of the halo of a scene whose colors aren't known: the accent color. */
+  private val HaloDefault = Paint.web("#4f6bed")
 
   /** The pattern that finds the path data in an icon's SVG file. */
   private val IconPath = """\sd="([^"]+)"""".r
@@ -170,53 +189,53 @@ object Emblem:
     case Chosen(scene: Scene)
 
   /**
-   * Returns the name of the Material Symbols Light icon that represents a scene.
+   * Returns the name of the Fluent Emoji Flat icon that represents a scene.
    *
-   * Every scene that has a button has its own icon. User scenes don't have buttons, so they share the plain bulb.
+   * Every scene that has a button has its own icon. User scenes don't have buttons, so they share the sparkles.
    *
    * @param scene The scene to represent.
    * @return The name of the icon, as used in its file name.
    */
   private def iconName(scene: Scene): String = scene match
     case static: Scene.Static => static match
-      case Scene.Static.Cozy => "weekend"
-      case Scene.Static.WarmWhite => "wb-incandescent"
-      case Scene.Static.Daylight => "wb-sunny"
-      case Scene.Static.CoolWhite => "wb-iridescent"
-      case Scene.Static.NightLight => "nightlight"
-      case Scene.Static.Focus => "center-focus-strong"
-      case Scene.Static.Relax => "self-improvement"
-      case Scene.Static.TrueColors => "palette"
-      case Scene.Static.TVTime => "tv"
-      case Scene.Static.PlantGrowth => "potted-plant"
-      case Scene.Static.White => "lightbulb-2"
-      case Scene.Static.Rhythm => "music-note"
+      case Scene.Static.Cozy => "couch-and-lamp"
+      case Scene.Static.WarmWhite => "light-bulb"
+      case Scene.Static.Daylight => "sun"
+      case Scene.Static.CoolWhite => "ice"
+      case Scene.Static.NightLight => "crescent-moon"
+      case Scene.Static.Focus => "bullseye"
+      case Scene.Static.Relax => "person-in-lotus-position"
+      case Scene.Static.TrueColors => "artist-palette"
+      case Scene.Static.TVTime => "television"
+      case Scene.Static.PlantGrowth => "seedling"
+      case Scene.Static.White => "bright-button"
+      case Scene.Static.Rhythm => "musical-notes"
     case dynamic: Scene.Dynamic => dynamic match
-      case Scene.Dynamic.Ocean => "waves"
-      case Scene.Dynamic.Romance => "favorite"
-      case Scene.Dynamic.Sunset => "wb-twilight"
-      case Scene.Dynamic.Party => "celebration"
-      case Scene.Dynamic.Fireplace => "fireplace"
-      case Scene.Dynamic.Forest => "forest"
-      case Scene.Dynamic.PastelColors => "brush"
-      case Scene.Dynamic.WakeUp => "alarm-on"
+      case Scene.Dynamic.Ocean => "water-wave"
+      case Scene.Dynamic.Romance => "rose"
+      case Scene.Dynamic.Sunset => "sunset"
+      case Scene.Dynamic.Party => "party-popper"
+      case Scene.Dynamic.Fireplace => "fire"
+      case Scene.Dynamic.Forest => "evergreen-tree"
+      case Scene.Dynamic.PastelColors => "rainbow"
+      case Scene.Dynamic.WakeUp => "sunrise"
       case Scene.Dynamic.Bedtime => "bed"
-      case Scene.Dynamic.Spring => "local-florist"
-      case Scene.Dynamic.Summer => "beach-access"
-      case Scene.Dynamic.Fall => "eco"
-      case Scene.Dynamic.DeepDive => "scuba-diving"
-      case Scene.Dynamic.Jungle => "emoji-nature"
-      case Scene.Dynamic.Mojito => "local-bar"
-      case Scene.Dynamic.Club => "nightlife"
-      case Scene.Dynamic.Christmas => "featured-seasonal-and-gifts"
-      case Scene.Dynamic.Halloween => "skull"
+      case Scene.Dynamic.Spring => "cherry-blossom"
+      case Scene.Dynamic.Summer => "beach-with-umbrella"
+      case Scene.Dynamic.Fall => "fallen-leaf"
+      case Scene.Dynamic.DeepDive => "diving-mask"
+      case Scene.Dynamic.Jungle => "parrot"
+      case Scene.Dynamic.Mojito => "tropical-drink"
+      case Scene.Dynamic.Club => "mirror-ball"
+      case Scene.Dynamic.Christmas => "christmas-tree"
+      case Scene.Dynamic.Halloween => "jack-o-lantern"
       case Scene.Dynamic.Candlelight => "candle"
-      case Scene.Dynamic.GoldenWhite => "brightness-high"
-      case Scene.Dynamic.Pulse => "ecg-heart"
-      case Scene.Dynamic.Steampunk => "manufacturing"
-      case Scene.Dynamic.Diwali => "festival"
-      case Scene.Dynamic.Alarm => "notifications-active"
-      case Scene.Dynamic.SnowySky => "weather-snowy"
+      case Scene.Dynamic.GoldenWhite => "glowing-star"
+      case Scene.Dynamic.Pulse => "beating-heart"
+      case Scene.Dynamic.Steampunk => "gear"
+      case Scene.Dynamic.Diwali => "diya-lamp"
+      case Scene.Dynamic.Alarm => "police-car-light"
+      case Scene.Dynamic.SnowySky => "cloud-with-snow"
       case Scene.Dynamic.User1
         | Scene.Dynamic.User2
         | Scene.Dynamic.User3
@@ -226,7 +245,7 @@ object Emblem:
         | Scene.Dynamic.User7
         | Scene.Dynamic.User8
         | Scene.Dynamic.User9
-        | Scene.Dynamic.User10 => "lightbulb-2"
+        | Scene.Dynamic.User10 => "sparkles"
 
   /**
    * Returns the colors a scene shows, as closely as they are known, in the order its icon shows them.
@@ -299,16 +318,6 @@ object Emblem:
     colors.map(Paint.web)
 
   /**
-   * Returns the CSS fill of a scene icon: its color, or a diagonal gradient of its colors.
-   *
-   * @param colors The colors of the scene, which must not be empty.
-   * @return The CSS fill of the icon.
-   */
-  private def iconFill(colors: Seq[Paint]): String =
-    if colors.size == 1 then Theme.css(colors.head)
-    else colors.map(Theme.css).mkString("linear-gradient(to bottom right, ", ", ", ")")
-
-  /**
    * Reads the path of a Material Symbols Light icon from its SVG file in the `icons` folder.
    *
    * @param name The name of the icon, such as `wb-sunny`.
@@ -338,27 +347,129 @@ object Emblem:
         styleClass += "icon"
 
   /**
-   * Creates the icon that represents a scene, filled with the scene's colors, or the plain icon color if they aren't
-   * known.
+   * Creates the icon that represents a scene: its full-color emoji, optionally on a halo of the scene's colors.
+   *
+   * The halo is a disc that fills the icon, painted with the scene's colors (or the accent color, if they aren't known)
+   * and made translucent by the `scene-halo` style class, so the scene's colors show behind its emoji. The emoji is
+   * then shrunk to sit inside the halo.
    *
    * @param scene The scene to represent.
    * @param size  The width and height of the icon.
+   * @param halo  True to show the emoji on a halo of the scene's colors.
    * @return The icon.
    */
-  private[ui] def sceneIcon(scene: Scene, size: Double): Pane =
-    val path = iconPath(iconName(scene))
-    val colors = sceneColors(scene)
-    new Pane:
-      minWidth = size
-      maxWidth = size
-      minHeight = size
-      maxHeight = size
-      cache = true
-      children = new SVGPath:
-        content = path
-        transforms = Seq(new Scale(size / IconViewBox, size / IconViewBox, 0, 0))
-        if colors.nonEmpty then style = s"-fx-fill: ${iconFill(colors)};"
-        styleClass += "scene-icon"
+  private[ui] def sceneIcon(scene: Scene, size: Double, halo: Boolean = false): Pane =
+    val emoji = emojiNode(iconName(scene), if halo then size * HaloEmojiRatio else size)
+    emoji.getStyleClass.add("scene-icon")
+    val pane = StackPane()
+    pane.minWidth = size
+    pane.maxWidth = size
+    pane.minHeight = size
+    pane.maxHeight = size
+    pane.cache = true
+    if halo then
+      val colors = sceneColors(scene)
+      val disc = jfxs.Circle(size / 2)
+      disc.setFill(if colors.sizeIs > 1 then gradient(colors) else colors.headOption.getOrElse(HaloDefault))
+      disc.getStyleClass.add("scene-halo")
+      pane.delegate.getChildren.add(disc)
+    pane.delegate.getChildren.add(emoji)
+    pane
+
+  /**
+   * Creates the shapes of a Fluent Emoji Flat icon, scaled to a size.
+   *
+   * The shapes are scaled inside a group, so the group's bounds are the scaled bounds and layouts place it correctly.
+   *
+   * @param name The name of the icon, as used in its file name.
+   * @param size The width and height of the icon.
+   * @return The icon's shapes.
+   */
+  private def emojiNode(name: String, size: Double): Group =
+    val icon = Emojis.getOrElseUpdate(name, readEmoji(name))
+    val shapes = icon.glyphs.map:
+      case Glyph.Outline(data, fill, evenOdd) =>
+        val path = jfxs.SVGPath()
+        path.setContent(data)
+        path.setFill(Paint.web(fill))
+        if evenOdd then path.setFillRule(FillRule.EVEN_ODD)
+        path
+      case Glyph.Disc(x, y, radius, fill) =>
+        val disc = jfxs.Circle(x, y, radius)
+        disc.setFill(Paint.web(fill))
+        disc
+    val scaled = Group(shapes*)
+    scaled.getTransforms.add(jfxt.Scale(size / icon.viewBox, size / icon.viewBox, 0, 0))
+    Group(scaled)
+
+  /**
+   * Reads a Fluent Emoji Flat icon from its SVG file in the `icons` folder.
+   *
+   * The files only use `path` and `circle` elements with solid fills, which may be set on an enclosing `g`, and
+   * `fill-rule`. Any other element is ignored, and a shape whose fill is `none` is left out.
+   *
+   * @param name The name of the icon, as used in its file name.
+   * @return The icon's view box and shapes, in drawing order.
+   */
+  private def readEmoji(name: String): EmojiIcon =
+    val factory = DocumentBuilderFactory.newInstance()
+    factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
+    factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "")
+    factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "")
+    val document = Using.resource(getClass.getResourceAsStream(s"icons/fluent-emoji-flat--$name.svg")): stream =>
+      factory.newDocumentBuilder().parse(stream)
+    val root = document.getDocumentElement
+    val viewBox = root.getAttribute("viewBox").trim.split("\\s+").lift(3).flatMap(_.toDoubleOption).getOrElse(32.0)
+    def fillOf(element: Element): String =
+      Iterator.iterate[org.w3c.dom.Node](element)(_.getParentNode)
+        .takeWhile(_ != null)
+        .collectFirst { case enclosing: Element if enclosing.hasAttribute("fill") => enclosing.getAttribute("fill") }
+        .getOrElse("#000000")
+    def number(element: Element, attribute: String): Double =
+      element.getAttribute(attribute).toDoubleOption.getOrElse(0.0)
+    val elements = root.getElementsByTagName("*")
+    val glyphs = (0 until elements.getLength).map(elements.item).collect { case element: Element => element }.flatMap:
+      element =>
+        val fill = fillOf(element)
+        element.getTagName match
+          case "path" if fill != "none" =>
+            Some(Glyph.Outline(element.getAttribute("d"), fill, element.getAttribute("fill-rule") == "evenodd"))
+          case "circle" if fill != "none" =>
+            Some(Glyph.Disc(number(element, "cx"), number(element, "cy"), number(element, "r"), fill))
+          case _ => None
+    EmojiIcon(viewBox, glyphs)
+
+  /**
+   * A shape in an emoji icon.
+   */
+  private enum Glyph:
+
+    /**
+     * A path.
+     *
+     * @param data    The path's SVG data.
+     * @param fill    The path's fill color.
+     * @param evenOdd True if the path is filled with the even-odd rule.
+     */
+    case Outline(data: String, fill: String, evenOdd: Boolean)
+
+    /**
+     * A circle.
+     *
+     * @param x      The x coordinate of the circle's center.
+     * @param y      The y coordinate of the circle's center.
+     * @param radius The circle's radius.
+     * @param fill   The circle's fill color.
+     */
+    case Disc(x: Double, y: Double, radius: Double, fill: String)
+
+  /**
+   * An emoji icon, as read from its SVG file.
+   *
+   * @param viewBox The width and height of the square its shapes are drawn in.
+   * @param glyphs  Its shapes, in drawing order.
+   */
+  private final case class EmojiIcon(viewBox: Double, glyphs: Seq[Glyph])
 
   /**
    * Returns the value that every one of some values agrees on.

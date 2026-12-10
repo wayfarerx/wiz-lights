@@ -166,12 +166,10 @@
 }
 
 /*
- * A scene icon, on a scene button or in an emblem. It is a path scaled from its 24 x 24 view box to the icon's size.
- * Its scene's colors are set inline, which overrides this fill. The faint shadow outlines pale colors, such as Snowy
- * Sky's, against a white background.
+ * A scene icon, on a scene button or in an emblem: a full-color emoji. The soft shadow below it lifts it off the
+ * background like a sticker, and outlines pale emoji, such as Snowy Sky's cloud, against a white background.
  */
 /*noinspection CssUnknownProperty*/
 .themed .scene-icon {
-    -fx-fill: -wl-muted;
-    -fx-effect: dropshadow(gaussian, rgba(16, 24, 40, 0.35), 2, 0, 0, 0);
+    -fx-effect: dropshadow(gaussian, rgba(16, 24, 40, 0.28), 3, 0, 0, 1);
 }

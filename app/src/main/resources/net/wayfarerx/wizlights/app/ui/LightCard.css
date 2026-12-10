@@ -93,6 +93,25 @@
     -fx-border-color: -wl-accent;
 }
 
+/*
+ * The halo of a scene's colors behind its emoji, which is faint until the button is hovered, and strongest on the
+ * scene the lights show.
+ */
+/*noinspection CssUnknownProperty*/
+.light-card .scene-halo {
+    -fx-opacity: 0.22;
+}
+
+/*noinspection CssUnknownProperty*/
+.light-card .scene-button:hover .scene-halo {
+    -fx-opacity: 0.4;
+}
+
+/*noinspection CssUnknownProperty*/
+.light-card .scene-button-active .scene-halo {
+    -fx-opacity: 0.6;
+}
+
 .light-card .scene-button-active .scene-name {
     -fx-text-fill: -wl-accent;
     -fx-font-weight: bold;
