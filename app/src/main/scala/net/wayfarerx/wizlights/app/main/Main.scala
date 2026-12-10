@@ -21,7 +21,7 @@ package main
 import scala.collection.immutable.ListMap
 import scala.util.control.NonFatal
 
-import scalafx.Includes.*
+import scalafx.CoreIncludes.*
 import scalafx.application.Platform
 import scalafx.scene.Scene
 import scalafx.scene.control.SelectionMode

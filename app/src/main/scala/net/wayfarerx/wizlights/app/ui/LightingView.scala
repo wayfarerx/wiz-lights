@@ -25,7 +25,7 @@ import javafx.scene.control as jfxsc
 import javafx.scene.input.{MouseButton, MouseEvent}
 import javafx.util.converter.DefaultStringConverter
 
-import scalafx.Includes.*
+import scalafx.CoreIncludes.*
 import scalafx.beans.property.{ReadOnlyObjectProperty, ReadOnlyObjectWrapper}
 import scalafx.scene.control.{TreeItem, TreeView}
 

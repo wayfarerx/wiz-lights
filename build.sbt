@@ -11,7 +11,7 @@ lazy val CirceGeneric = "io.circe" %% "circe-generic" % circeVersion
 lazy val CirceParser = "io.circe" %% "circe-parser" % circeVersion
 
 lazy val nettyVersion = "4.2.21.Final"
-lazy val NettyAll = "io.netty" % "netty-all" % nettyVersion
+lazy val NettyTransport = "io.netty" % "netty-transport" % nettyVersion
 
 lazy val mockitoVersion = "5.25.0"
 lazy val MockitoCore = "org.mockito" % "mockito-core" % mockitoVersion % Test
@@ -24,14 +24,15 @@ lazy val ZioTest = "dev.zio" %% "zio-test" % zioVersion % Test
 lazy val ZioTestSbt = "dev.zio" %% "zio-test-sbt" % zioVersion % Test
 lazy val ZioTestMagnolia = "dev.zio" %% "zio-test-magnolia" % zioVersion % Test
 
-lazy val zioPreludeVersion = "1.0.0-RC49"
-lazy val ZioPrelude = "dev.zio" %% "zio-prelude" % zioPreludeVersion
-
 lazy val zioHttpVersion = "3.12.0"
 lazy val ZioHttp = "dev.zio" %% "zio-http" % zioHttpVersion
 
 lazy val scalaFxVersion = "27.0.0-R39"
-lazy val ScalaFx = "org.scalafx" %% "scalafx" % scalaFxVersion
+lazy val ScalaFx = ("org.scalafx" %% "scalafx" % scalaFxVersion)
+  .exclude("org.openjfx", "javafx-fxml")
+  .exclude("org.openjfx", "javafx-media")
+  .exclude("org.openjfx", "javafx-swing")
+  .exclude("org.openjfx", "javafx-web")
 
 /**
  * The project that defines the API.
@@ -67,11 +68,10 @@ lazy val backend = (project in file("backend"))
       CirceCore,
       CirceGeneric,
       CirceParser,
-      NettyAll,
+      NettyTransport,
       Zio,
       ZioStreams,
       ZioConcurrent,
-      ZioPrelude,
       ZioTest,
       ZioTestSbt,
       ZioTestMagnolia,
