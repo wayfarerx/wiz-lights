@@ -51,19 +51,19 @@ final class Sidebar(
   private val preferences = Preferences(settings, onChange)
 
   /** The tab that shows the rooms, groups and lights on the network. */
-  private val devicesTab = TabBar.Tab("Devices")
+  private[ui] val devicesTab = TabBar.Tab("Devices")
 
   /** The tab that shows the virtual groups. */
-  private val groupsTab = TabBar.Tab("Groups")
+  private[ui] val groupsTab = TabBar.Tab("Groups")
 
   /** The bar that selects a tab. */
   private val tabs = TabBar(devicesTab, groupsTab)
 
   /** The tree of rooms, groups and lights. */
-  private val devices = DevicesView(preferences, reveal)
+  private[ui] val devices = DevicesView(preferences, reveal)
 
   /** The tree of virtual groups. */
-  private val groups = GroupsView(preferences, reveal)
+  private[ui] val groups = GroupsView(preferences, reveal)
 
   /** The writable side of [[selectedLight]]. */
   private val selected = ReadOnlyObjectWrapper[Option[Light]](this, "selectedLight", None)
@@ -153,6 +153,22 @@ final class Sidebar(
     devices.update(lights)
     groups.update(lights)
     preferences.remember(lights)
+
+  /** Returns the tree in the selected tab. */
+  private[ui] def active: LightingView =
+    if groupsTab.selected.value then groups else devices
+
+  /**
+   * Selects a tab.
+   *
+   * @param tab The tab to select.
+   */
+  private[ui] def show(tab: TabBar.Tab): Unit =
+    tabs.select(tab)
+
+  /** Looks for lights on the network again, as at start-up. */
+  private[ui] def refresh(): Unit =
+    onRefresh()
 
   /**
    * Makes the selection properties follow a tree.

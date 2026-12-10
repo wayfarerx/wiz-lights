@@ -45,6 +45,7 @@ import VirtualGroup.Member
 private[ui] final class GroupsView(preferences: Preferences, onCreated: Int => Unit)
   extends LightingView(preferences, onCreated):
 
+  import GroupsView.*
   import LightingView.*
 
   /** The writable side of [[canRemove]]. */
@@ -84,6 +85,17 @@ private[ui] final class GroupsView(preferences: Preferences, onCreated: Int => U
         .foreach((id, members) => preferences.removeMembers(id, members))
       if groups.nonEmpty then preferences.deleteGroups(groups)
 
+  /** Removes the selected members from their virtual groups. */
+  private[ui] def removeSelectedMembers(): Unit =
+    selectedMemberships
+      .groupMap(_._1)(_._2)
+      .foreach((id, members) => preferences.removeMembers(id, members))
+
+  /** Deletes the selected virtual groups, if any, once the user confirms it. */
+  private[ui] def deleteSelectedGroups(): Unit =
+    val groups = selectedGroups
+    if groups.nonEmpty && confirmDelete(groups) then preferences.deleteGroups(groups)
+
   /** Lets the user choose the members of the virtual group the selection is in, if it is all in one. */
   def editMembers(): Unit =
     contextGroup.flatMap(preferences.virtualGroup).foreach: group =>
@@ -106,7 +118,7 @@ private[ui] final class GroupsView(preferences: Preferences, onCreated: Int => U
       renameItems,
       Option.when(memberships.nonEmpty)(menuItem("Remove from Group", removeSelected())).toSeq ++
         Option.when(groups.nonEmpty):
-          menuItem(if groups.sizeIs == 1 then "Delete Group…" else s"Delete ${groups.size} Groups…", removeSelected()),
+          menuItem(deleteLabel(groups.size), removeSelected()),
       forgetItems
     )
 
@@ -141,11 +153,11 @@ private[ui] final class GroupsView(preferences: Preferences, onCreated: Int => U
         lightEntry(inside, lights.getOrElse(macAddress, Light(macAddress, None, None)))
 
   /** The IDs of the selected virtual groups. */
-  private def selectedGroups: Seq[Int] =
+  private[ui] def selectedGroups: Seq[Int] =
     selectedNodes.flatMap(_.virtualGroup)
 
   /** The selected members of virtual groups, with the IDs of the virtual groups they are in. */
-  private def selectedMemberships: Seq[(Int, Member)] =
+  private[ui] def selectedMemberships: Seq[(Int, Member)] =
     selectedNodes.flatMap(node => node.owner.zip(node.member))
 
   /** The ID of the virtual group that every selected item is or is in, if there is a selection and only one. */
@@ -170,3 +182,17 @@ private[ui] final class GroupsView(preferences: Preferences, onCreated: Int => U
       s"The rooms, groups and lights in ${if one then "it" else "them"} aren't changed.",
       "Delete"
     )
+
+/**
+ * Definitions associated with groups views.
+ */
+private[ui] object GroupsView:
+
+  /**
+   * Returns the label of the action that deletes virtual groups.
+   *
+   * @param count How many virtual groups it deletes.
+   * @return The label of the action.
+   */
+  def deleteLabel(count: Int): String =
+    if count == 1 then "Delete Group…" else s"Delete $count Groups…"

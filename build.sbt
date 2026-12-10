@@ -111,6 +111,16 @@ lazy val app = (project in file("app"))
     jpackageIcon := jpackageResources.value / "wiz-lights.icns",
     run / javaOptions ++= AppJavaOptions,
     jpackageJavaOptions := AppJavaOptions,
+    Compile / resourceGenerators += Def.task {
+      val file = (Compile / resourceManaged).value / "net" / "wayfarerx" / "wizlights" / "app" / "about.properties"
+      IO.writeLines(file, Seq(
+        s"name=${jpackageName.value}",
+        s"version=${version.value}",
+        s"description=${jpackageDescription.value}",
+        s"copyright=${jpackageCopyright.value}"
+      ))
+      Seq(file)
+    }.taskValue,
     libraryDependencies ++= Seq(
       ScalaFx,
       Zio,

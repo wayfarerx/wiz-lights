@@ -129,6 +129,9 @@ private[ui] abstract class LightingView(preferences: Preferences, onCreated: Int
    */
   val selectedGroupName: ReadOnlyObjectProperty[Option[String]] = selectedGroupLabel.readOnlyProperty
 
+  /** The functions to call after the tree or the selection changes. */
+  private val observers = mutable.ArrayBuffer.empty[() => Unit]
+
   /** Whether the selection is being restored after a change, during which its changes are ignored. */
   private var restoring = false
 
@@ -218,7 +221,7 @@ private[ui] abstract class LightingView(preferences: Preferences, onCreated: Int
   protected def refreshed(): Unit = ()
 
   /** Returns the selected items, in the order they appear. */
-  protected final def selectedNodes: Seq[Node] =
+  private[ui] final def selectedNodes: Seq[Node] =
     delegate.getSelectionModel.getSelectedItems.asScala.toSeq
       .collect { case node: Node => node }
       .sortBy(node => delegate.getRow(node))
@@ -252,15 +255,21 @@ private[ui] abstract class LightingView(preferences: Preferences, onCreated: Int
    * @return A menu item that forgets the selected unavailable lights, or none.
    */
   protected final def forgetItems: Seq[jfxsc.MenuItem] =
-    val unavailable = selectedNodes
+    val unavailable = forgettable
+    if unavailable.isEmpty then Seq.empty else Seq(menuItem(forgetLabel(unavailable.size), forget(unavailable)))
+
+  /** Returns the MAC addresses of the selected unavailable lights, which can be forgotten. */
+  private[ui] final def forgettable: Seq[MacAddress] =
+    selectedNodes
       .filter(_.unavailable.get)
       .flatMap(_.entry.light)
       .map(_.macAddress)
       .distinct
-    if unavailable.isEmpty then Seq.empty
-    else
-      val text = if unavailable.sizeIs == 1 then "Forget Light…" else s"Forget ${unavailable.size} Lights…"
-      Seq(menuItem(text, forget(unavailable)))
+
+  /** Forgets the selected unavailable lights, if any, once the user confirms it. */
+  private[ui] final def forgetSelected(): Unit =
+    val unavailable = forgettable
+    if unavailable.nonEmpty then forget(unavailable)
 
   /**
    * Forgets lights once the user confirms it.
@@ -295,11 +304,63 @@ private[ui] abstract class LightingView(preferences: Preferences, onCreated: Int
     else
       val add = jfxsc.Menu("Add to Group")
       add.setMnemonicParsing(false)
-      val groups = preferences.virtualGroups.sortBy(_.name)(using NaturalOrdering)
-      groups.foreach(group => add.getItems.add(menuItem(group.name, preferences.addMembers(group.id, members))))
-      if groups.nonEmpty then add.getItems.add(jfxsc.SeparatorMenuItem())
-      add.getItems.add(menuItem("New Group", createGroup(members)))
+      add.getItems.setAll(addToGroupEntries(members)*)
       Seq(add)
+
+  /**
+   * Returns the items of a menu that adds rooms, groups and lights to a virtual group: one per virtual group, then one
+   * that creates a new virtual group with them.
+   *
+   * @param members The rooms, groups and lights to add.
+   * @return The items of the menu.
+   */
+  private[ui] final def addToGroupEntries(members: Seq[Member]): Seq[jfxsc.MenuItem] =
+    val groups = preferences.virtualGroups.sortBy(_.name)(using NaturalOrdering)
+    groups.map(group => menuItem(group.name, preferences.addMembers(group.id, members))) ++
+      Option.when(groups.nonEmpty)(jfxsc.SeparatorMenuItem()) :+
+      menuItem("New Group", createGroup(members))
+
+  /** Returns the rooms, groups and lights that are selected, or that the selected items show. */
+  private[ui] final def selectedDeviceMembers: Seq[Member] =
+    selectedNodes.flatMap(_.member).distinct
+
+  /** Creates a virtual group with the selected rooms, groups and lights, and reveals it so it can be renamed. */
+  private[ui] final def createGroupFromSelection(): Unit =
+    createGroup(selectedDeviceMembers)
+
+  /** Returns true if exactly one item is selected, so it can be renamed. */
+  private[ui] final def canRename: Boolean =
+    selectedNodes.sizeIs == 1
+
+  /** Starts renaming the selected item, if only one is selected. */
+  private[ui] final def renameSelected(): Unit =
+    selectedNodes match
+      case Seq(node) => edit(node.id)
+      case _ => ()
+
+  /** Selects every item that is shown. */
+  private[ui] final def selectAll(): Unit =
+    delegate.getSelectionModel.selectAll()
+
+  /** Clears the selection. */
+  private[ui] final def clearSelection(): Unit =
+    delegate.getSelectionModel.clearSelection()
+
+  /**
+   * Expands or collapses every item that can hold others.
+   *
+   * @param expanded True to expand them, false to collapse them.
+   */
+  private[ui] final def expandAll(expanded: Boolean): Unit =
+    items.values.filterNot(_.isLight).foreach(_.setExpanded(expanded))
+
+  /**
+   * Adds a function to call after the tree or the selection changes.
+   *
+   * @param observer The function to call.
+   */
+  private[ui] final def onRefreshed(observer: () => Unit): Unit =
+    observers += observer
 
   /**
    * Creates a virtual group and reveals it so it can be renamed.
@@ -378,6 +439,7 @@ private[ui] abstract class LightingView(preferences: Preferences, onCreated: Int
     if selectedMembers.value != members then selectedMembers.value = members
     if selectedGroupLabel.value != label then selectedGroupLabel.value = label
     refreshed()
+    observers.foreach(_())
 
   /**
    * Renames what a tree item shows, if its name changed.
@@ -629,6 +691,15 @@ object LightingView:
     item.setMnemonicParsing(false)
     item.setOnAction(_ => action)
     item
+
+  /**
+   * Returns the label of the action that forgets lights.
+   *
+   * @param count How many lights it forgets.
+   * @return The label of the action.
+   */
+  private[ui] def forgetLabel(count: Int): String =
+    if count == 1 then "Forget Light…" else s"Forget $count Lights…"
 
   /**
    * Asks the user to confirm an action that can't be undone.

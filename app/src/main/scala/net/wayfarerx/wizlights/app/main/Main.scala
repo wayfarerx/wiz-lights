@@ -33,7 +33,7 @@ import backend.main.LightingLive
 import backend.network.NetworkLive
 import model.{Light, MacAddress, Update}
 import service.Lighting
-import ui.{LightView, LightsView, Sidebar, Theme}
+import ui.{AppMenuBar, LightView, LightsView, Sidebar, Theme}
 
 /**
  * The entry point for the desktop application.
@@ -97,10 +97,11 @@ object Main extends ZIOAppDefault:
    * only updated on that thread, so no event is missed.
    *
    * Changes to the settings are recorded, and changes the user makes to lights and requests to look for lights again
-   * are sent to the lighting service, each through an [[Inbox]], so they are handled in the order they were made without the JavaFX thread waiting on them.
-   * The settings inbox is created after the settings, so changes still queued at the end are recorded before the
-   * settings write their final changes. The outcome of a change is not reported back: the lighting service logs any
-   * failure, and the change shows up in the tree and the details once the service reports it.
+   * are sent to the lighting service, each through an [[Inbox]], so they are handled in the order they were made
+   * without the JavaFX thread waiting on them. The settings inbox is created after the settings, so changes still
+   * queued at the end are recorded before the settings write their final changes. The outcome of a change is not
+   * reported back: the lighting service logs any failure, and the change shows up in the tree and the details once the
+   * service reports it.
    *
    * @param lighting The lighting service to show the lights of.
    */
@@ -123,8 +124,8 @@ object Main extends ZIOAppDefault:
    * Lights wait in a map, by MAC address, until the JavaFX thread is free to apply them. One fiber adds each light to
    * the map, replacing any older version of it, and another applies the whole map in one JavaFX task and waits for it
    * to finish before applying the next. So a burst of lights costs the JavaFX thread one task and one update of each
-   * tree, rather than one of each per light, and none waits any longer than it takes to apply the batch before it. A batch
-   * that fails is logged, and the lights after it are still applied.
+   * tree, rather than one of each per light, and none waits any longer than it takes to apply the batch before it. A
+   * batch that fails is logged, and the lights after it are still applied.
    *
    * @param lights  The lights to apply, oldest first.
    * @param sidebar The sidebar to apply them to.
@@ -175,7 +176,7 @@ object Main extends ZIOAppDefault:
 
   /**
    * Builds the main window, which shows the sidebar of lights on the left and the details of the selection on the
-   * right.
+   * right, and the application's menu bar, which macOS shows at the top of the screen.
    *
    * When a room, group or virtual group, or several items, are selected in the sidebar's selected tab, their lights are
    * shown together, so they can be controlled at once. Otherwise, the details show the selected light and its name, or
@@ -203,6 +204,7 @@ object Main extends ZIOAppDefault:
       height = Theme.scaled(768)
       scene = new Scene:
         root = new BorderPane:
+          top = scalafx.scene.control.MenuBar(new AppMenuBar(sidebar, details, changes))
           left = sidebar
           center = new StackPane:
             children = Seq(details, group)

@@ -102,7 +102,7 @@ class LightView(
    * The dialog is owned by the window this view is in, which it blocks until it is closed, and it follows the light
    * while it is open. Pressing escape closes it.
    */
-  private def showDevice(): Unit =
+  private[ui] def showDevice(): Unit =
     light.value.foreach: shown =>
       val view = DeviceView(Some(shown))
       view.light <== light
