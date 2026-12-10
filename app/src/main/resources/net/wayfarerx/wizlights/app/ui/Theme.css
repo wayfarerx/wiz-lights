@@ -6,6 +6,7 @@
  * strokes and shadows, stay in pixels.
  */
 
+/*noinspection CssUnknownProperty*/
 .themed {
     -wl-background: #f3f4f7;
     -wl-surface: #ffffff;
@@ -14,6 +15,9 @@
     -wl-muted: #6b7280;
     -wl-faint: #9aa1ad;
     -wl-accent: #4f6bed;
+    -wl-hover: rgba(16, 24, 40, 0.05);
+    -wl-selection: rgba(79, 107, 237, 0.14);
+    -wl-selection-inactive: rgba(16, 24, 40, 0.08);
     -fx-font-family: "System";
 }
 
@@ -85,6 +89,66 @@
 .themed .tab-button:selected {
     -fx-border-color: -wl-accent;
     -fx-text-fill: -wl-text;
+}
+
+/*
+ * Right-click menus and their submenus: a card, like the light cards, with rounded rows. A control shows its menu
+ * relative to its window, so the menu takes its styles from the root of the window's scene, which is themed.
+ */
+.themed .context-menu {
+    -fx-background-color: -wl-surface;
+    -fx-background-radius: 0.6154em;
+    -fx-background-insets: 0;
+    -fx-border-color: -wl-border;
+    -fx-border-radius: 0.6154em;
+    -fx-padding: 0.3077em;
+    -fx-effect: dropshadow(gaussian, rgba(16, 24, 40, 0.16), 16, 0, 0, 4);
+}
+
+.themed .context-menu .menu-item {
+    -fx-padding: 0.4615em 0.9231em;
+    -fx-background-color: transparent;
+    -fx-background-radius: 0.3846em;
+}
+
+.themed .context-menu .menu-item .label {
+    -fx-text-fill: -wl-text;
+    -fx-font-size: 1em;
+}
+
+/*noinspection CssInvalidPseudoSelector*/
+.themed .context-menu .menu-item:focused {
+    -fx-background-color: -wl-accent;
+}
+
+/*noinspection CssInvalidPseudoSelector*/
+.themed .context-menu .menu-item:focused .label {
+    -fx-text-fill: white;
+}
+
+.themed .context-menu .menu-item:disabled .label {
+    -fx-text-fill: -wl-faint;
+}
+
+.themed .context-menu .menu > .right-container > .arrow {
+    -fx-background-color: -wl-muted;
+}
+
+/*noinspection CssInvalidPseudoSelector*/
+.themed .context-menu .menu:focused > .right-container > .arrow {
+    -fx-background-color: white;
+}
+
+.themed .context-menu .separator {
+    -fx-padding: 0.3077em 0.4615em;
+}
+
+/*noinspection CssUnknownProperty*/
+.themed .context-menu .separator .line {
+    -fx-border-color: -wl-border transparent transparent transparent;
+    -fx-border-width: 1 0 0 0;
+    -fx-border-insets: 0;
+    -fx-padding: 0;
 }
 
 /* The swatch of an emblem, which shows roughly what lights look like. Its fill is set in code. */

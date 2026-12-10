@@ -136,6 +136,8 @@ private[ui] abstract class LightingView(preferences: Preferences, onCreated: Int
   private var restoring = false
 
   delegate.setRoot(rootItem)
+  styleClass ++= Seq(Theme.StyleClass, StyleClass)
+  stylesheets ++= Seq(Theme.Stylesheet, Stylesheet)
   showRoot = false
   rootItem.setExpanded(true)
   editable = false
@@ -490,8 +492,9 @@ private[ui] abstract class LightingView(preferences: Preferences, onCreated: Int
     Iterator.iterate(item)(_.getParent).takeWhile(_ != null).contains(rootItem)
 
   /**
-   * A tree cell that renames its item when the label is double-clicked, and has the `unavailable` pseudo-class while
-   * its item shows an unavailable light.
+   * A tree cell that renames its item when the label is double-clicked. It has the `unavailable` pseudo-class while its
+   * item shows an unavailable light, and the `top-level` pseudo-class while its item holds others and is at the top
+   * of the tree.
    *
    * Both the press and the release of the double click are consumed, because the cell's behavior acts on the press if
    * the item wasn't selected and on the release if it was.
@@ -515,6 +518,7 @@ private[ui] abstract class LightingView(preferences: Preferences, onCreated: Int
         current.foreach(_.unavailable.addListener(availability))
         watched = current
       showAvailability()
+      pseudoClassStateChanged(TopLevel, watched.exists(node => !node.isLight && (node.getParent eq rootItem)))
 
     /** Sets the `unavailable` pseudo-class if the watched item shows an unavailable light. */
     private def showAvailability(): Unit =
@@ -563,8 +567,17 @@ object LightingView:
   /** The width and height of the emblem before the label of each item. */
   private val EmblemSize = Theme.scaled(18)
 
+  /** The style class of a tree of lights, whose styles are in [[Stylesheet]]. */
+  private[ui] val StyleClass = "light-tree"
+
+  /** The stylesheet of the trees of lights and their right-click menus. */
+  private[ui] val Stylesheet: String = getClass.getResource("LightingView.css").toExternalForm
+
   /** The pseudo-class of a cell whose item shows an unavailable light. */
   private val Unavailable = PseudoClass.getPseudoClass("unavailable")
+
+  /** The pseudo-class of a cell whose item holds others and is at the top of the tree: a room or virtual group. */
+  private val TopLevel = PseudoClass.getPseudoClass("top-level")
 
   /** How many pixels beyond either end of a label a double click still renames its item. */
   private val LabelSlack = 4.0

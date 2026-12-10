@@ -76,6 +76,8 @@ private[ui] object MembersDialog:
     LightingView.sort(unseen, labelOf).foreach(entry => root.getChildren.add(item(entry)))
     val tree = jfxsc.TreeView[String](root)
     tree.setShowRoot(false)
+    tree.getStyleClass.addAll(Theme.StyleClass, LightingView.StyleClass)
+    tree.getStylesheets.addAll(Theme.Stylesheet, LightingView.Stylesheet)
     tree.setCellFactory(CheckBoxTreeCell.forTreeView[String]())
     tree.setPrefSize(Theme.scaled(360), Theme.scaled(420))
 

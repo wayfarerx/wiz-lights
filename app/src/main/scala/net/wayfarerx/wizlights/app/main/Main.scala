@@ -176,7 +176,8 @@ object Main extends ZIOAppDefault:
 
   /**
    * Builds the main window, which shows the sidebar of lights on the left and the details of the selection on the
-   * right, and the application's menu bar, which macOS shows at the top of the screen.
+   * right, and the application's menu bar, which macOS shows at the top of the screen. The root of the window is
+   * themed, so the right-click menus of the controls in it, which take their styles from it, match the views.
    *
    * When a room, group or virtual group, or several items, are selected in the sidebar's selected tab, their lights are
    * shown together, so they can be controlled at once. Otherwise, the details show the selected light and its name, or
@@ -204,6 +205,8 @@ object Main extends ZIOAppDefault:
       height = Theme.scaled(768)
       scene = new Scene:
         root = new BorderPane:
+          styleClass += Theme.StyleClass
+          stylesheets += Theme.Stylesheet
           top = scalafx.scene.control.MenuBar(new AppMenuBar(sidebar, details, changes))
           left = sidebar
           center = new StackPane:

@@ -8,11 +8,6 @@
     -fx-background-color: -wl-surface;
 }
 
-.sidebar .tree-view {
-    -fx-background-insets: 0;
-    -fx-border-width: 0;
-}
-
 /*noinspection CssUnknownProperty*/
 .sidebar .tool-row {
     -fx-alignment: center-left;
@@ -22,9 +17,32 @@
     -fx-border-width: 1 0 0 0;
 }
 
+/* The buttons below a tree, which are flat until they are hovered or pressed, like the rows of the tree. */
 /*noinspection CssUnknownProperty*/
 .sidebar .tool-row .button {
     -fx-min-width: 2.1538em;
+    -fx-min-height: 2.1538em;
+    -fx-padding: 0.3077em 0.6154em;
+    -fx-background-color: transparent;
+    -fx-background-radius: 0.4615em;
+    -fx-background-insets: 0;
+    -fx-text-fill: -wl-muted;
+    -fx-font-size: 1em;
+}
+
+.sidebar .tool-row .button:hover {
+    -fx-background-color: -wl-hover;
+    -fx-text-fill: -wl-text;
+}
+
+/*noinspection CssInvalidPseudoSelector*/
+.sidebar .tool-row .button:armed {
+    -fx-background-color: -wl-selection;
+}
+
+/*noinspection CssUnknownProperty*/
+.sidebar .tool-row .button:disabled {
+    -fx-opacity: 0.45;
 }
 
 .sidebar .placeholder {
@@ -43,17 +61,6 @@
     -fx-text-fill: -wl-faint;
     -fx-text-alignment: center;
     -fx-wrap-text: true;
-}
-
-/* A light that hasn't been seen or is unreachable. A selected one keeps the selection's text color. */
-/*noinspection CssInvalidPseudoSelector*/
-.sidebar .tree-cell:unavailable {
-    -fx-text-fill: -wl-faint;
-}
-
-/*noinspection CssInvalidPseudoSelector*/
-.sidebar .tree-cell:unavailable:selected {
-    -fx-text-fill: -fx-selection-bar-text;
 }
 
 /*noinspection CssUnknownProperty*/

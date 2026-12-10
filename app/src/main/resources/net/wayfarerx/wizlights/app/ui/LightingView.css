@@ -1,0 +1,137 @@
+/*
+ * Styles for the trees of lights. The color tokens and right-click menu styles come from Theme.css.
+ *
+ * Sizes are in em, as described in Theme.css, and were written for a 13px default font.
+ */
+
+.light-tree {
+    -fx-background-color: -wl-surface;
+    -fx-background-insets: 0;
+    -fx-border-width: 0;
+    -fx-padding: 0.4615em 0;
+}
+
+/*noinspection CssInvalidPseudoSelector*/
+.light-tree:focused {
+    -fx-background-color: -wl-surface;
+    -fx-background-insets: 0;
+}
+
+.light-tree > .virtual-flow > .corner {
+    -fx-background-color: -wl-surface;
+}
+
+/* A row: roomy, with a rounded highlight inset from the edges of the tree. */
+/*noinspection CssUnknownProperty*/
+.light-tree .tree-cell {
+    -fx-padding: 0.3846em 0.6154em;
+    -fx-indent: 1.0769em;
+    -fx-graphic-text-gap: 0.6154em;
+    -fx-background-color: transparent;
+    -fx-background-insets: 0.0769em 0.4615em;
+    -fx-background-radius: 0.4615em;
+    -fx-text-fill: -wl-text;
+    -fx-font-size: 1em;
+}
+
+/* Rooms and virtual groups, at the top of the tree. */
+/*noinspection CssInvalidPseudoSelector*/
+.light-tree .tree-cell:top-level {
+    -fx-font-weight: bold;
+}
+
+/*noinspection CssInvalidPseudoSelector*/
+.light-tree .tree-cell:filled:hover {
+    -fx-background-color: -wl-hover;
+}
+
+/*noinspection CssInvalidPseudoSelector*/
+.light-tree .tree-cell:filled:selected {
+    -fx-background-color: -wl-selection-inactive;
+    -fx-text-fill: -wl-text;
+}
+
+/*noinspection CssInvalidPseudoSelector*/
+.light-tree:focused .tree-cell:filled:selected {
+    -fx-background-color: -wl-selection;
+}
+
+/*
+ * The focused row, which keyboard navigation moves, is outlined while the tree has the focus, unless it is selected,
+ * which already shows where it is.
+ */
+/*noinspection CssInvalidPseudoSelector,CssUnknownProperty*/
+.light-tree:focused .tree-cell:filled:focused {
+    -fx-border-color: -wl-accent;
+    -fx-border-width: 1;
+    -fx-border-insets: 0.0769em 0.4615em;
+    -fx-border-radius: 0.4615em;
+}
+
+/*noinspection CssInvalidPseudoSelector*/
+.light-tree:focused .tree-cell:filled:focused:selected {
+    -fx-border-color: transparent;
+}
+
+/* A light that hasn't been seen or is unreachable. */
+/*noinspection CssInvalidPseudoSelector*/
+.light-tree .tree-cell:unavailable {
+    -fx-text-fill: -wl-faint;
+}
+
+/*noinspection CssInvalidPseudoSelector*/
+.light-tree .tree-cell:unavailable:selected {
+    -fx-text-fill: -wl-muted;
+}
+
+.light-tree .tree-cell > .tree-disclosure-node {
+    -fx-padding: 0.3077em 0.4615em 0.3077em 0.1538em;
+}
+
+.light-tree .tree-cell > .tree-disclosure-node > .arrow {
+    -fx-background-color: -wl-faint;
+}
+
+.light-tree .tree-cell:hover > .tree-disclosure-node > .arrow {
+    -fx-background-color: -wl-muted;
+}
+
+/* The field a name is edited in. */
+.light-tree .tree-cell .text-field {
+    -fx-background-color: -wl-surface;
+    -fx-background-radius: 0.3077em;
+    -fx-border-color: -wl-accent;
+    -fx-border-width: 1;
+    -fx-border-radius: 0.3077em;
+    -fx-padding: 0.0769em 0.3077em;
+    -fx-text-fill: -wl-text;
+}
+
+/* The scroll bar, which is thin and only darkens when it is used. */
+.light-tree .scroll-bar {
+    -fx-background-color: transparent;
+    -fx-padding: 0.1538em;
+}
+
+.light-tree .scroll-bar .thumb {
+    -fx-background-color: -wl-border;
+    -fx-background-radius: 0.6154em;
+    -fx-background-insets: 0;
+}
+
+/*noinspection CssInvalidPseudoSelector*/
+.light-tree .scroll-bar .thumb:hover,
+.light-tree .scroll-bar .thumb:pressed {
+    -fx-background-color: -wl-faint;
+}
+
+.light-tree .scroll-bar .increment-button,
+.light-tree .scroll-bar .decrement-button {
+    -fx-padding: 0;
+    -fx-background-color: transparent;
+}
+
+.light-tree .scroll-bar .increment-arrow,
+.light-tree .scroll-bar .decrement-arrow {
+    -fx-padding: 0;
+}
