@@ -309,15 +309,33 @@ object Emblem:
     else colors.map(Theme.css).mkString("linear-gradient(to bottom right, ", ", ", ")")
 
   /**
-   * Reads the path of the icon that represents a scene from its SVG file in the `icons' folder.
+   * Reads the path of a Material Symbols Light icon from its SVG file in the `icons` folder.
    *
-   * @param scene The scene to represent.
+   * @param name The name of the icon, such as `wb-sunny`.
    * @return The path data of the icon.
    */
-  private def iconPath(scene: Scene): String =
-    val file = s"icons/material-symbols-light--${iconName(scene)}.svg"
+  private def iconPath(name: String): String =
+    val file = s"icons/material-symbols-light--$name.svg"
     Using.resource(Source.fromURL(getClass.getResource(file), "UTF-8")): source =>
       IconPath.findFirstMatchIn(source.mkString).fold("")(_.group(1))
+
+  /**
+   * Creates a Material Symbols Light icon, filled with the current text color of an `icon` style class.
+   *
+   * @param name The name of the icon, such as `refresh`.
+   * @param size The width and height of the icon.
+   * @return The icon.
+   */
+  private[ui] def icon(name: String, size: Double): Pane =
+    new Pane:
+      minWidth = size
+      maxWidth = size
+      minHeight = size
+      maxHeight = size
+      children = new SVGPath:
+        content = iconPath(name)
+        transforms = Seq(new Scale(size / IconViewBox, size / IconViewBox, 0, 0))
+        styleClass += "icon"
 
   /**
    * Creates the icon that represents a scene, filled with the scene's colors, or the plain icon color if they aren't
@@ -328,7 +346,7 @@ object Emblem:
    * @return The icon.
    */
   private[ui] def sceneIcon(scene: Scene, size: Double): Pane =
-    val path = iconPath(scene)
+    val path = iconPath(iconName(scene))
     val colors = sceneColors(scene)
     new Pane:
       minWidth = size

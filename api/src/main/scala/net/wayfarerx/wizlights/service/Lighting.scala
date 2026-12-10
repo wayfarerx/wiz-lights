@@ -54,6 +54,15 @@ trait Lighting:
   def subscribe: URIO[Scope, UStream[(Light, Option[Source])]]
 
   /**
+   * Asks every light on the network for its state and settings again, as this service does when it starts, so lights
+   * that were missed or have just been powered on are found. The request is repeated a few times in the background,
+   * because lights on Wi-Fi often miss a single broadcast, and a new refresh replaces any repetitions still pending.
+   *
+   * @return An effect that completes once the first request has been sent.
+   */
+  def refresh: UIO[Unit]
+
+  /**
    * Updates the enabled state of the light at the specified MAC address.
    *
    * @param macAddress The MAC address of the light to update.

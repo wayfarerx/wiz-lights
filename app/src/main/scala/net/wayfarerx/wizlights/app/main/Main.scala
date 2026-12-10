@@ -96,8 +96,8 @@ object Main extends ZIOAppDefault:
    * other thread can deadlock with JavaFX's own class initialization. It is built before the subscription starts and
    * only updated on that thread, so no event is missed.
    *
-   * Changes to the settings are recorded, and changes the user makes to lights are sent to the lighting service, each
-   * through an [[Inbox]], so they are handled in the order they were made without the JavaFX thread waiting on them.
+   * Changes to the settings are recorded, and changes the user makes to lights and requests to look for lights again
+   * are sent to the lighting service, each through an [[Inbox]], so they are handled in the order they were made without the JavaFX thread waiting on them.
    * The settings inbox is created after the settings, so changes still queued at the end are recorded before the
    * settings write their final changes. The outcome of a change is not reported back: the lighting service logs any
    * failure, and the change shows up in the tree and the details once the service reports it.
@@ -110,7 +110,8 @@ object Main extends ZIOAppDefault:
       initial <- settings.get
       edits <- Inbox.make[(String, Option[String])]((key, value) => settings.set(key, value))
       changes <- Inbox.make[(MacAddress, Update)]((macAddress, update) => lighting.update(macAddress, update))
-      sidebar <- onJavaFx(Sidebar(initial, (key, value) => edits.offer(key -> value)))
+      refreshes <- Inbox.make[Unit](_ => lighting.refresh)
+      sidebar <- onJavaFx(Sidebar(initial, (key, value) => edits.offer(key -> value), () => refreshes.offer(())))
       events <- lighting.subscribe
       _ <- show(events.map(_._1), sidebar)
       _ <- window(sidebar, (macAddress, update) => changes.offer(macAddress -> update))

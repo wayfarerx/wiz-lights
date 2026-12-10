@@ -20,7 +20,7 @@ package main
 
 import java.net.InetAddress
 
-import zio.{Clock, Duration, Schedule, Scope, UIO, URIO, ZIO}
+import zio.{Clock, Duration, Fiber, Ref, Schedule, Scope, UIO, URIO, ZIO}
 
 import network.*
 import protocol.*
@@ -29,7 +29,7 @@ import protocol.*
  * Runs the background work that keeps the known devices current.
  *
  *  - `announce` at start-up, and again after each of the announce backoffs, because devices on Wi-Fi often miss a
- *    single broadcast.
+ *    single broadcast. `reannounce` does the same again on request, replacing any repetitions still pending.
  *  - `discover` every discovery interval.
  *  - `watch` every quarter of the silence timeout.
  *  - Registration refresh every half registration lifetime or half push timeout, whichever is shorter.
@@ -50,8 +50,10 @@ import protocol.*
  * @param registrar         The registrar that keeps this controller registered with devices.
  * @param network           The network service.
  * @param clock             The clock service.
+ * @param scope             The scope repeated announcements run in.
+ * @param repeating         The fiber that repeats the latest announcement, if any.
  */
-private final class Housekeeper(
+private final class Housekeeper private (
   discoveryInterval: Duration,
   silenceTimeout: Duration,
   purgeTimeout: Duration,
@@ -65,7 +67,9 @@ private final class Housekeeper(
   dispatcher: Dispatcher,
   registrar: Registrar,
   network: Network,
-  clock: Clock
+  clock: Clock,
+  scope: Scope,
+  repeating: Ref.Synchronized[Option[Fiber[Nothing, Unit]]]
 ):
 
   /** The time after which a silent device is marked unreachable. */
@@ -84,13 +88,24 @@ private final class Housekeeper(
       .mapZIO(_ => logged("topology change")(registrar.forceAll *> discover))
       .runDrain
       .forkScoped
-    _ <- announce
-    _ <- ZIO.foreachDiscard(announceBackoffs)(backoff => logged("announcement")(announce).delay(backoff)).forkScoped
+    _ <- reannounce
     _ <- logged("discovery")(discover).repeat(Schedule.fixed(discoveryInterval)).delay(discoveryInterval).forkScoped
     _ <- logged("watch")(watch).repeat(Schedule.fixed(watchInterval)).delay(watchInterval).forkScoped
     _ <- logged("registration")(registrar.refreshAll).repeat(Schedule.fixed(registrar.refreshInterval)).forkScoped
     _ <- logged("purge")(purge).repeat(Schedule.fixed(purgeInterval)).forkScoped
   yield ()
+
+  /**
+   * Announces this controller to every device now, then repeats the announcement after each of the announce backoffs in
+   * the background, as at start-up. Any repetitions of an earlier announcement that are still pending are cancelled.
+   */
+  def reannounce: UIO[Unit] =
+    repeating.updateZIO: previous =>
+      ZIO.foreachDiscard(previous)(_.interrupt) *> announce *> repeat.forkIn(scope).asSome
+
+  /** Repeats the announcement after each of the announce backoffs. */
+  private def repeat: UIO[Unit] =
+    ZIO.foreachDiscard(announceBackoffs)(backoff => logged("announcement")(announce).delay(backoff))
 
   /**
    * Logs a defect in one run of background work, so it does not stop the runs that follow.
@@ -158,3 +173,64 @@ private final class Housekeeper(
     }
     _ <- dispatcher.ensure(staleSettings, GetSystemConfigRequest())
   yield ()
+
+/**
+ * Factory for housekeepers.
+ */
+private object Housekeeper:
+
+  /**
+   * Creates a housekeeper whose repeated announcements run until the scope closes.
+   *
+   * @param discoveryInterval The time between discovery attempts.
+   * @param silenceTimeout    The time without hearing from a reachable device after which it is probed.
+   * @param purgeTimeout      The time after which a silent device is forgotten.
+   * @param settingsMaxAge    The age after which device settings are read again.
+   * @param inactivityFactor  The number of discovery intervals a silent device has before it is marked unreachable.
+   * @param purgeFactor       The number of discovery intervals between purges.
+   * @param topologyDebounce  The time to wait for the local network topology to settle before reacting to it.
+   * @param announceBackoffs  The durations to wait between repeating the start-up announcement.
+   * @param knownDevices      The IP addresses of devices that broadcasts do not reach.
+   * @param store             The known devices.
+   * @param dispatcher        The dispatcher that sends requests to devices.
+   * @param registrar         The registrar that keeps this controller registered with devices.
+   * @param network           The network service.
+   * @param clock             The clock service.
+   * @return A housekeeper.
+   */
+  def make(
+    discoveryInterval: Duration,
+    silenceTimeout: Duration,
+    purgeTimeout: Duration,
+    settingsMaxAge: Duration,
+    inactivityFactor: Double,
+    purgeFactor: Double,
+    topologyDebounce: Duration,
+    announceBackoffs: List[Duration],
+    knownDevices: Set[InetAddress],
+    store: Devices,
+    dispatcher: Dispatcher,
+    registrar: Registrar,
+    network: Network,
+    clock: Clock
+  ): URIO[Scope, Housekeeper] = for
+    scope <- ZIO.scope
+    repeating <- Ref.Synchronized.make(Option.empty[Fiber[Nothing, Unit]])
+  yield Housekeeper(
+    discoveryInterval,
+    silenceTimeout,
+    purgeTimeout,
+    settingsMaxAge,
+    inactivityFactor,
+    purgeFactor,
+    topologyDebounce,
+    announceBackoffs,
+    knownDevices,
+    store,
+    dispatcher,
+    registrar,
+    network,
+    clock,
+    scope,
+    repeating
+  )

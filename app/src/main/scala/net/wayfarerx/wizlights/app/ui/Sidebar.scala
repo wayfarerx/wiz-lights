@@ -27,7 +27,8 @@ import model.Light
  * The side of the main window that lists the lights, in two tabs: Devices, which shows the rooms, groups and lights
  * on the network and is selected at first, and Groups, which shows the user's virtual groups.
  *
- * Below the Groups tree is a bar of buttons that create a virtual group, remove the selected members and virtual
+ * Below the Devices tree is a bar with a button that looks for lights on the network again, as at start-up, and below
+ * the Groups tree is a bar of buttons that create a virtual group, remove the selected members and virtual
  * groups, and edit the members of the virtual group the selection is in. A virtual group created from either tab is
  * revealed in the Groups tab and renamed.
  *
@@ -36,10 +37,15 @@ import model.Light
  *
  * This view is not thread-safe: like any other node, it must only be used on the JavaFX application thread.
  *
- * @param settings The names and virtual groups to start with, by key.
- * @param onChange Called with the key of each setting that changes and its new value, or none if it was removed.
+ * @param settings  The names, virtual groups and light locations to start with, by key.
+ * @param onChange  Called with the key of each setting that changes and its new value, or none if it was removed.
+ * @param onRefresh Called when the user asks to look for lights on the network again.
  */
-final class Sidebar(settings: Map[String, String], onChange: (String, Option[String]) => Unit) extends VBox:
+final class Sidebar(
+  settings: Map[String, String],
+  onChange: (String, Option[String]) => Unit,
+  onRefresh: () => Unit
+) extends VBox:
 
   /** The names and virtual groups shared by the tabs. */
   private val preferences = Preferences(settings, onChange)
@@ -111,9 +117,22 @@ final class Sidebar(settings: Map[String, String], onChange: (String, Option[Str
           onAction = _ => groups.editMembers()
       )
 
+  /** The Devices tab: the tree above a bar with a refresh button. */
+  private val devicesPane = new BorderPane:
+    center = devices
+    bottom = new HBox:
+      styleClass += "tool-row"
+      children = Seq(
+        new Button:
+          graphic = Emblem.icon("refresh", Theme.scaled(18))
+          tooltip = Tooltip("Look for lights on the network again")
+          accessibleText = "Refresh"
+          onAction = _ => onRefresh()
+      )
+
   /** The bodies of the tabs, only one of which is shown. */
   private val body = new StackPane:
-    children = Seq(TabBar.body(devicesTab, devices), TabBar.body(groupsTab, groupsPane))
+    children = Seq(TabBar.body(devicesTab, devicesPane), TabBar.body(groupsTab, groupsPane))
 
   placeholder.mouseTransparent = true
   placeholder.visible <== !groups.hasGroups
@@ -126,13 +145,14 @@ final class Sidebar(settings: Map[String, String], onChange: (String, Option[Str
   follow(devices)
 
   /**
-   * Updates the lights in both tabs.
+   * Updates the lights in both tabs, and remembers where they are.
    *
    * @param lights The latest versions of the lights that changed.
    */
   def update(lights: Iterable[Light]): Unit =
     devices.update(lights)
     groups.update(lights)
+    preferences.remember(lights)
 
   /**
    * Makes the selection properties follow a tree.

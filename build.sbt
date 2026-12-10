@@ -1,5 +1,5 @@
 ThisBuild / organization := "net.wayfarerx"
-ThisBuild / version := "1.0.0-SNAPSHOT"
+ThisBuild / version := "1.1.0-SNAPSHOT"
 ThisBuild / scalaVersion := "3.10.1"
 
 lazy val catsVersion = "2.13.0"

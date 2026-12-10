@@ -23,7 +23,7 @@ import scala.collection.mutable
 import zio.Scope
 import zio.test.*
 
-import model.{MacAddress, Room}
+import model.{Group, Info, IpAddress, Light, MacAddress, Room}
 import VirtualGroup.Member
 
 /**
@@ -91,6 +91,47 @@ object PreferencesSpec extends ZIOSpecDefault:
       assertTrue(
         preferences.virtualGroups.isEmpty,
         saved.toMap == Map("virtual-4" -> None, "virtual-4-members" -> None)
+      )
+    ,
+    test("remembers where lights are seen, and describes them"):
+      val macAddress = MacAddress.from("aabbccddeeff").toOption.get
+      val ipAddress = IpAddress.from("192.168.1.10").toOption.get
+      val placed = Info(ipAddress = ipAddress, room = Room.from(1).toOption, group = Group.from(2).toOption)
+      val (preferences, saved, notified) = recording()
+      preferences.remember(Seq(Light(macAddress, None, Some(placed))))
+      preferences.remember(Seq(Light(macAddress, None, None)))
+      preferences.remember(Seq(Light(macAddress, None, Some(placed))))
+      val remembered = preferences.describedLights
+      preferences.remember(Seq(Light(macAddress, None, Some(placed.copy(room = None, group = None)))))
+      assertTrue(
+        remembered == Map(macAddress -> Some(Placement(Room.from(1).toOption.get, Group.from(2).toOption))),
+        preferences.describedLights.isEmpty,
+        saved.toSeq == Seq("light-aabbccddeeff-location" -> Some("1/2"), "light-aabbccddeeff-location" -> None),
+        notified() == 2
+      )
+    ,
+    test("forgets lights, telling the views before the settings change"):
+      val (preferences, saved, notified) = recording(Map(
+        "light-aabbccddeeff" -> "Desk",
+        "light-aabbccddeeff-location" -> "1",
+        "virtual-1" -> "Upstairs",
+        "virtual-1-members" -> "room-1,light-aabbccddeeff"
+      ))
+      val forgotten = mutable.ArrayBuffer.empty[(Seq[MacAddress], Int)]
+      preferences.onForgotten(macAddresses => forgotten += macAddresses -> notified())
+      preferences.forget(Seq(MacAddress.from("aabbccddeeff").toOption.get))
+      val unknown = MacAddress.from("001122334455").toOption.get
+      preferences.forget(Seq(unknown))
+      assertTrue(
+        forgotten.toSeq == Seq(Seq(MacAddress.from("aabbccddeeff").toOption.get) -> 0, Seq(unknown) -> 1),
+        preferences.describedLights.isEmpty,
+        preferences.virtualGroups.map(_.members) == Seq(Seq(room)),
+        saved.toMap == Map(
+          "light-aabbccddeeff" -> None,
+          "light-aabbccddeeff-location" -> None,
+          "virtual-1-members" -> Some("room-1")
+        ),
+        notified() == 2
       )
     ,
     test("renames items, but never removes a group's name"):

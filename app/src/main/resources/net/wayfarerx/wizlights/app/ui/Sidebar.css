@@ -44,3 +44,19 @@
     -fx-text-alignment: center;
     -fx-wrap-text: true;
 }
+
+/* A light that hasn't been seen or is unreachable. A selected one keeps the selection's text color. */
+/*noinspection CssInvalidPseudoSelector*/
+.sidebar .tree-cell:unavailable {
+    -fx-text-fill: -wl-faint;
+}
+
+/*noinspection CssInvalidPseudoSelector*/
+.sidebar .tree-cell:unavailable:selected {
+    -fx-text-fill: -fx-selection-bar-text;
+}
+
+/*noinspection CssUnknownProperty*/
+.sidebar .tool-row .icon {
+    -fx-fill: -wl-muted;
+}

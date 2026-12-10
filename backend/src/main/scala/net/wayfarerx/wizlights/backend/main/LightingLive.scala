@@ -42,8 +42,9 @@ import service.*
  *
  * @param store      The known devices.
  * @param dispatcher The dispatcher that sends updates to devices.
+ * @param announce   Announces this controller to every device again, as the [[Housekeeper]] does at start-up.
  */
-final class LightingLive private(store: Devices, dispatcher: Dispatcher) extends Lighting:
+final class LightingLive private(store: Devices, dispatcher: Dispatcher, announce: UIO[Unit]) extends Lighting:
 
   /* Return the lights managed by this service. */
   override def lights: UIO[Set[Light]] =
@@ -141,6 +142,10 @@ final class LightingLive private(store: Devices, dispatcher: Dispatcher) extends
   override def subscribe: URIO[Scope, UStream[(Light, Option[Source])]] =
     store.subscribe
 
+  /* Announce this controller to every device again. */
+  override def refresh: UIO[Unit] =
+    announce
+
 /**
  * Factory for live lighting services.
  */
@@ -189,7 +194,7 @@ object LightingLive:
     )
     _ <- ZIO.addFinalizer(registrar.deregisterAll)
     receiver = Receiver(Duration.fromScala(configuration.settingsMaxAge), store, dispatcher, registrar, network, clock)
-    housekeeper = Housekeeper(
+    housekeeper <- Housekeeper.make(
       Duration.fromScala(configuration.discoveryInterval),
       Duration.fromScala(configuration.silenceTimeout),
       Duration.fromScala(configuration.purgeTimeout),
@@ -207,4 +212,4 @@ object LightingLive:
     )
     _ <- receiver.run
     _ <- housekeeper.run
-  yield LightingLive(store, dispatcher)
+  yield LightingLive(store, dispatcher, housekeeper.reannounce)

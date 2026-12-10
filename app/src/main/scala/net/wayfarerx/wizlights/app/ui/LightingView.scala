@@ -19,8 +19,12 @@ package ui
 
 import scala.collection.mutable
 import scala.jdk.CollectionConverters.*
+import scala.jdk.OptionConverters.*
 
 import javafx.application.Platform
+import javafx.beans.property.SimpleBooleanProperty
+import javafx.beans.value.ChangeListener
+import javafx.css.PseudoClass
 import javafx.scene.control as jfxsc
 import javafx.scene.input.{ContextMenuEvent, KeyCode, KeyEvent, MouseButton, MouseEvent}
 import javafx.stage.Window
@@ -49,6 +53,11 @@ import VirtualGroup.Member.{GroupMember, LightMember, RoomMember}
  * in it together. Each level is sorted with virtual groups first, then rooms, groups and lights, each by label,
  * ignoring case and comparing runs of digits as numbers, so "Group: 2" comes before "Group: 10".
  *
+ * The lights this view knows are the ones that have been seen and the ones the [[Preferences]] describe, which are
+ * shown before they are seen, without a status or settings. Each is placed by the room and group it reports, or else
+ * by where it was last seen. A light that is unavailable, because it hasn't been seen or is unreachable, has its label
+ * grayed out by the `unavailable` pseudo-class, but it can be selected like any other.
+ *
  * When a single light is selected, it is held in [[selectedLight]] and its name, if it has one, in [[selectedName]].
  * When a single item that holds lights is selected instead, every light in it is held in [[selectedLights]] in the
  * order they appear, and its label in [[selectedGroupName]]. When several items are selected, every light they are or
@@ -65,7 +74,9 @@ import VirtualGroup.Member.{GroupMember, LightMember, RoomMember}
  * `light-<MAC address>` for lights and `virtual-<id>` for virtual groups. So the same room, group or light has the same
  * name wherever it appears.
  *
- * Right-clicking the selection shows the menu from [[menuItems]], if it has any items.
+ * Right-clicking the selection shows the menu from [[menuItems]], if it has any items. Subclasses can include
+ * [[forgetItems]], which forgets the selected unavailable lights once the user confirms it: their names, where they
+ * were last seen and their places in virtual groups are removed, and they leave both trees until they are seen again.
  *
  * This view is not thread-safe: like any other node, it must only be used on the JavaFX application thread.
  *
@@ -139,6 +150,7 @@ private[ui] abstract class LightingView(preferences: Preferences, onCreated: Int
     if delegate.getEditingItem == null then
       if event.getCode == KeyCode.ESCAPE then delegate.getSelectionModel.clearSelection()
       else keyPressed(event)
+  preferences.onForgotten(macAddresses => known --= macAddresses)
   preferences.onChanged(() => refresh())
 
   /**
@@ -168,8 +180,26 @@ private[ui] abstract class LightingView(preferences: Preferences, onCreated: Int
           editable = true
           delegate.edit(node)
 
-  /** Returns every light that has been seen, by MAC address. */
-  protected final def lights: collection.Map[MacAddress, Light] = known
+  /**
+   * Returns every light this view knows: those that have been seen, and those the preferences describe, which have no
+   * status or settings until they are seen.
+   *
+   * @return The lights this view knows, by MAC address.
+   */
+  protected final def lights: Map[MacAddress, Light] =
+    preferences.describedLights.keys.map(macAddress => macAddress -> Light(macAddress, None, None)).toMap ++ known
+
+  /**
+   * Returns the lights to lay out, each with where it belongs: the room and group it reports, or else where it was last
+   * seen. Lights with neither are only included if the preferences describe them.
+   *
+   * @return The lights to lay out, in no particular order.
+   */
+  protected final def placed: Seq[Placed] =
+    val described = preferences.describedLights
+    lights.values.toSeq.flatMap: light =>
+      val placement = light.room.map(Placement(_, light.group)).orElse(described.get(light.macAddress).flatten)
+      Option.when(placement.isDefined || described.contains(light.macAddress))(Placed(light, placement))
 
   /** Returns the entries to show at the top of the tree, in any order. */
   protected def layout: Seq[Entry]
@@ -215,6 +245,44 @@ private[ui] abstract class LightingView(preferences: Preferences, onCreated: Int
     selectedNodes match
       case Seq(node) => Seq(menuItem("Rename", edit(node.id)))
       case _ => Seq.empty
+
+  /**
+   * Returns a menu item that forgets the selected unavailable lights, if any are selected.
+   *
+   * @return A menu item that forgets the selected unavailable lights, or none.
+   */
+  protected final def forgetItems: Seq[jfxsc.MenuItem] =
+    val unavailable = selectedNodes
+      .filter(_.unavailable.get)
+      .flatMap(_.entry.light)
+      .map(_.macAddress)
+      .distinct
+    if unavailable.isEmpty then Seq.empty
+    else
+      val text = if unavailable.sizeIs == 1 then "Forget Light…" else s"Forget ${unavailable.size} Lights…"
+      Seq(menuItem(text, forget(unavailable)))
+
+  /**
+   * Forgets lights once the user confirms it.
+   *
+   * @param macAddresses The MAC addresses of the lights to forget.
+   */
+  private def forget(macAddresses: Seq[MacAddress]): Unit =
+    val names = macAddresses.map(macAddress => labelOf(Kind.Device(LightMember(macAddress))))
+    val one = names.sizeIs == 1
+    val confirmed = confirm(
+      window,
+      if one then "Forget Light" else "Forget Lights",
+      if one then s"Forget the light \u201c${names.head}\u201d?" else s"Forget ${names.size} lights?",
+      if one then
+        "Its name, where it was last seen and its places in groups are removed. If it's found on the network " +
+          "again, it appears with no name."
+      else
+        "Their names, where they were last seen and their places in groups are removed. If they're found on the " +
+          "network again, they appear with no names.",
+      "Forget"
+    )
+    if confirmed then preferences.forget(macAddresses)
 
   /**
    * Returns a menu that adds rooms, groups and lights to a virtual group, or to a new one, if there are any to add.
@@ -263,6 +331,7 @@ private[ui] abstract class LightingView(preferences: Preferences, onCreated: Int
         if node.getValue != label && (delegate.getEditingItem ne node) then node.setValue(label)
         wanted(node) = build(entry.children)
         node.emblem.show(lightsIn(entry).flatMap(_.status))
+        node.unavailable.set(entry.light.exists(_.status.isEmpty))
         node
 
     wanted(rootItem) = build(sort(layout, labelOf))
@@ -359,12 +428,35 @@ private[ui] abstract class LightingView(preferences: Preferences, onCreated: Int
     Iterator.iterate(item)(_.getParent).takeWhile(_ != null).contains(rootItem)
 
   /**
-   * A tree cell that renames its item when the label is double-clicked.
+   * A tree cell that renames its item when the label is double-clicked, and has the `unavailable` pseudo-class while
+   * its item shows an unavailable light.
    *
    * Both the press and the release of the double click are consumed, because the cell's behavior acts on the press if
    * the item wasn't selected and on the release if it was.
    */
   private final class NameCell extends jfxsc.cell.TextFieldTreeCell[String](DefaultStringConverter()):
+
+    /** The item whose availability this cell shows, if any. */
+    private var watched: Option[Node] = None
+
+    /** Updates the pseudo-class when the availability of the watched item changes. */
+    private val availability: ChangeListener[java.lang.Boolean] = (_, _, _) => showAvailability()
+
+    /* Watch the availability of the item this cell shows. */
+    override def updateItem(item: String, empty: Boolean): Unit =
+      super.updateItem(item, empty)
+      val current = if empty then None else getTreeItem match
+        case node: Node => Some(node)
+        case _ => None
+      if current != watched then
+        watched.foreach(_.unavailable.removeListener(availability))
+        current.foreach(_.unavailable.addListener(availability))
+        watched = current
+      showAvailability()
+
+    /** Sets the `unavailable` pseudo-class if the watched item shows an unavailable light. */
+    private def showAvailability(): Unit =
+      pseudoClassStateChanged(Unavailable, watched.exists(_.unavailable.get))
 
     addEventFilter(MouseEvent.MOUSE_PRESSED, event => if isRename(event) then event.consume())
     addEventFilter(MouseEvent.MOUSE_RELEASED, event => if isRename(event) then
@@ -409,6 +501,9 @@ object LightingView:
   /** The width and height of the emblem before the label of each item. */
   private val EmblemSize = Theme.scaled(18)
 
+  /** The pseudo-class of a cell whose item shows an unavailable light. */
+  private val Unavailable = PseudoClass.getPseudoClass("unavailable")
+
   /** How many pixels beyond either end of a label a double click still renames its item. */
   private val LabelSlack = 4.0
 
@@ -427,35 +522,37 @@ object LightingView:
 
   /**
    * Lays out lights by room and group: rooms contain groups followed by lights, and groups contain lights. Lights
-   * without a room are left out, so no room or group is ever empty.
+   * without a placement are laid out after the rooms. No room or group is ever empty.
    *
-   * @param lights The lights to lay out.
+   * @param lights The lights to lay out, with where each belongs.
    * @param prefix The prefix of the IDs of the entries, which keeps them unique when the same lights are laid out in
    *               more than one place.
-   * @return The rooms that hold the lights.
+   * @return The rooms that hold the lights, and the lights without a placement.
    */
-  private[ui] def topology(lights: Iterable[Light], prefix: String = ""): Seq[Entry] =
-    lights.toSeq
-      .flatMap(light => light.room.map(_ -> light))
+  private[ui] def topology(lights: Iterable[Placed], prefix: String = ""): Seq[Entry] =
+    val all = lights.toSeq
+    val rooms = all
+      .flatMap(placed => placed.placement.map(_.room -> placed))
       .groupMap(_._1)(_._2)
       .toSeq
       .map((room, inRoom) => roomEntry(prefix, room, inRoom))
+    rooms ++ all.filter(_.placement.isEmpty).map(placed => lightEntry(prefix, placed.light))
 
   /**
    * Lays out a room: its groups, followed by its lights that aren't in a group.
    *
    * @param prefix The prefix of the IDs of the entries.
    * @param room   The ID of the room.
-   * @param lights The lights in the room.
+   * @param lights The lights placed in the room.
    * @return The room's entry.
    */
-  private[ui] def roomEntry(prefix: String, room: Room, lights: Seq[Light]): Entry =
+  private[ui] def roomEntry(prefix: String, room: Room, lights: Seq[Placed]): Entry =
     val groups = lights
-      .flatMap(light => light.group.map(_ -> light))
+      .flatMap(placed => placed.placement.flatMap(_.group).map(_ -> placed.light))
       .groupMap(_._1)(_._2)
       .toSeq
       .map((group, inGroup) => groupEntry(prefix, room, group, inGroup))
-    val ungrouped = lights.filter(_.group.isEmpty).map(light => lightEntry(prefix, light.macAddress, Some(light)))
+    val ungrouped = lights.filter(_.placement.forall(_.group.isEmpty)).map(placed => lightEntry(prefix, placed.light))
     entry(prefix, Member.RoomMember(room), None, groups ++ ungrouped)
 
   /**
@@ -468,26 +565,24 @@ object LightingView:
    * @return The group's entry.
    */
   private[ui] def groupEntry(prefix: String, room: Room, group: Group, lights: Seq[Light]): Entry =
-    val children = lights.map(light => lightEntry(prefix, light.macAddress, Some(light)))
-    entry(prefix, Member.GroupMember(room, group), None, children)
+    entry(prefix, Member.GroupMember(room, group), None, lights.map(lightEntry(prefix, _)))
 
   /**
    * Lays out a light.
    *
-   * @param prefix     The prefix of the IDs of the entries.
-   * @param macAddress The MAC address of the light.
-   * @param light      The light, if it has been seen.
+   * @param prefix The prefix of the IDs of the entries.
+   * @param light  The light, which has no status or settings if it hasn't been seen.
    * @return The light's entry.
    */
-  private[ui] def lightEntry(prefix: String, macAddress: MacAddress, light: Option[Light]): Entry =
-    entry(prefix, Member.LightMember(macAddress), light, Seq.empty)
+  private[ui] def lightEntry(prefix: String, light: Light): Entry =
+    entry(prefix, Member.LightMember(light.macAddress), Some(light), Seq.empty)
 
   /**
    * Creates the entry of a room, group or light.
    *
    * @param prefix   The prefix of the entry's ID.
    * @param member   The room, group or light the entry shows.
-   * @param light    The light the entry shows, if it shows one that has been seen.
+   * @param light    The light the entry shows, if it shows one.
    * @param children The entries the entry holds.
    * @return The entry.
    */
@@ -534,6 +629,32 @@ object LightingView:
     item.setMnemonicParsing(false)
     item.setOnAction(_ => action)
     item
+
+  /**
+   * Asks the user to confirm an action that can't be undone.
+   *
+   * @param owner   The window the question belongs to, if any.
+   * @param title   The title of the question's window.
+   * @param header  The question.
+   * @param content What the action does.
+   * @param action  The label of the button that confirms the action.
+   * @return True if the user confirmed.
+   */
+  private[ui] def confirm(
+    owner: Option[Window],
+    title: String,
+    header: String,
+    content: String,
+    action: String
+  ): Boolean =
+    val confirmation = jfxsc.ButtonType(action, jfxsc.ButtonBar.ButtonData.OK_DONE)
+    val alert = jfxsc.Alert(jfxsc.Alert.AlertType.CONFIRMATION)
+    alert.setTitle(title)
+    alert.setHeaderText(header)
+    alert.setContentText(content)
+    alert.getButtonTypes.setAll(confirmation, jfxsc.ButtonType.CANCEL)
+    owner.foreach(window => alert.initOwner(window))
+    alert.showAndWait().toScala.contains(confirmation)
 
   /**
    * Joins sections of menu items, leaving out empty ones and separating the rest.
@@ -593,6 +714,14 @@ object LightingView:
   private[ui] final case class Entry(id: String, kind: Kind, light: Option[Light], children: Seq[Entry])
 
   /**
+   * A light and where it belongs in the tree.
+   *
+   * @param light     The light.
+   * @param placement The room and group the light belongs in, or none if it doesn't belong in one.
+   */
+  private[ui] final case class Placed(light: Light, placement: Option[Placement])
+
+  /**
    * The tree item of an entry, which shows an emblem before its label. Items that can hold others start expanded.
    *
    * @param initial The entry when the item was created.
@@ -607,6 +736,9 @@ object LightingView:
 
     /** The emblem that shows what the lights of this item look like. */
     val emblem: Emblem = Emblem(EmblemSize)
+
+    /** True while this item shows a light that hasn't been seen or is unreachable. */
+    val unavailable: SimpleBooleanProperty = SimpleBooleanProperty(false)
 
     setGraphic(emblem.delegate)
     setExpanded(!isLight)

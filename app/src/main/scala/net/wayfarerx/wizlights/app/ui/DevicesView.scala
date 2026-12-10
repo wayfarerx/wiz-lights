@@ -22,13 +22,14 @@ import javafx.scene.control as jfxsc
 /**
  * A tree view that shows the topology of the lights known to the application.
  *
- * The (hidden) root contains rooms, rooms contain groups followed by lights, and groups contain lights. Rooms and
- * groups appear when their first light arrives and disappear when their last light leaves, so none are ever empty. A
- * light whose room or group changes keeps its tree item, which is moved to its new place. A light without a room isn't
- * shown.
+ * The (hidden) root contains rooms followed by lights that belong in no room, rooms contain groups followed by lights,
+ * and groups contain lights. Rooms and groups appear when their first light arrives and disappear when their last
+ * light leaves, so none are ever empty. Lights the settings describe are shown where they were last seen, or after
+ * the rooms if that isn't known, until they are seen. A light whose room or group changes keeps its tree item, which is
+ * moved to its new place. A light without a room is only shown if the settings describe it.
  *
- * Right-clicking the selection offers to add it to a virtual group, or to a new one, and to rename it if it is a single
- * item. Otherwise, it behaves as described by [[LightingView]].
+ * Right-clicking the selection offers to add it to a virtual group, or to a new one, to rename it if it is a single
+ * item, and to forget the unavailable lights in it. Otherwise, it behaves as described by [[LightingView]].
  *
  * @param preferences The names and virtual groups to show.
  * @param onCreated   Called with the ID of a virtual group created from this view's menu, so it can be revealed.
@@ -42,8 +43,8 @@ private[ui] final class DevicesView(preferences: Preferences, onCreated: Int => 
 
   /* Lay out the lights by room and group. */
   override protected def layout: Seq[Entry] =
-    topology(lights.values)
+    topology(placed)
 
-  /* Offer to add the selection to a virtual group and to rename a single item. */
+  /* Offer to add the selection to a virtual group, rename a single item, and forget unavailable lights. */
   override protected def menuItems: Seq[jfxsc.MenuItem] =
-    sections(addToGroupItems(selectedNodes.flatMap(_.member).distinct), renameItems)
+    sections(addToGroupItems(selectedNodes.flatMap(_.member).distinct), renameItems, forgetItems)

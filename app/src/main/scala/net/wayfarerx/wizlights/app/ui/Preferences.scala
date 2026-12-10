@@ -19,14 +19,17 @@ package ui
 
 import scala.collection.mutable
 
+import model.{Light, MacAddress}
 import VirtualGroup.Member
 
 /**
- * The names and virtual groups the user has made, shared by the views that show and change them.
+ * The names, virtual groups and light locations the user's settings hold, shared by the views that show and change
+ * them.
  *
- * They are held as settings by key: names under the keys described by [[LightingView]], and virtual groups as
- * described by [[VirtualGroup]]. Every setting that changes is passed to `onChange` so it can be saved, and then every
- * listener added with [[onChanged]] is called once, so each view can show the change.
+ * They are held as settings by key: names under the keys described by [[LightingView]], virtual groups as described
+ * by [[VirtualGroup]], and where each light was last seen as described by [[Placement]]. Every setting that changes
+ * is passed to `onChange` so it can be saved, and then every listener added with [[onChanged]] is called once, so
+ * each view can show the change.
  *
  * This class is not thread-safe: it must only be used on the JavaFX application thread.
  *
@@ -41,8 +44,14 @@ private[ui] final class Preferences(initial: Map[String, String], onChange: (Str
   /** The virtual groups in the current settings, in order of their IDs. */
   private var groups = VirtualGroup.load(initial)
 
+  /** The lights the current settings describe, with where each was last seen, if known. */
+  private var lights = Placement.described(initial)
+
   /** The functions to call after the settings change. */
   private val listeners = mutable.ArrayBuffer.empty[() => Unit]
+
+  /** The functions to call with the MAC addresses of lights that are about to be forgotten. */
+  private val forgetters = mutable.ArrayBuffer.empty[Seq[MacAddress] => Unit]
 
   /**
    * Returns the name stored under a key.
@@ -63,6 +72,21 @@ private[ui] final class Preferences(initial: Map[String, String], onChange: (Str
    */
   def virtualGroup(id: Int): Option[VirtualGroup] = groups.find(_.id == id)
 
+  /** Returns every light the settings describe, with where it was last seen, if known, by MAC address. */
+  def describedLights: Map[MacAddress, Option[Placement]] = lights
+
+  /**
+   * Remembers where lights are, so they can be shown there before they are seen again.
+   *
+   * Only lights whose settings were reported are remembered, and a light that is in no room forgets where it was.
+   *
+   * @param seen The latest versions of lights.
+   */
+  def remember(seen: Iterable[Light]): Unit =
+    val placements = seen.filter(_.info.isDefined).map: light =>
+      Placement.key(light.macAddress) -> light.room.map(room => Placement.format(Placement(room, light.group)))
+    change(placements.toMap)
+
   /**
    * Adds a function to call, on the JavaFX thread, after the settings change.
    *
@@ -70,6 +94,36 @@ private[ui] final class Preferences(initial: Map[String, String], onChange: (Str
    */
   def onChanged(listener: () => Unit): Unit =
     listeners += listener
+
+  /**
+   * Adds a function to call, on the JavaFX thread, with the MAC addresses of lights that are about to be forgotten,
+   * before the functions added with [[onChanged]] are called.
+   *
+   * @param listener The function to call.
+   */
+  def onForgotten(listener: Seq[MacAddress] => Unit): Unit =
+    forgetters += listener
+
+  /**
+   * Forgets lights: removes their names, where they were last seen, and their places in virtual groups. The functions
+   * added with [[onForgotten]] are told first, so views can drop the lights, and then the functions added with
+   * [[onChanged]] are called, even if no setting changed.
+   *
+   * @param macAddresses The MAC addresses of the lights to forget.
+   */
+  def forget(macAddresses: Seq[MacAddress]): Unit =
+    val gone: Set[Member] = macAddresses.map(Member.LightMember(_)).toSet
+    val lightChanges = macAddresses.flatMap: macAddress =>
+      Seq(Member.LightMember(macAddress).key -> None, Placement.key(macAddress) -> None)
+    val groupChanges = groups
+      .filter(_.members.exists(gone))
+      .flatMap(group => VirtualGroup.settings(group.copy(members = group.members.filterNot(gone))))
+      .map((key, value) => key -> Some(value))
+    val changes = lightChanges.toMap ++ groupChanges
+    val changing = changes.exists((key, value) => values.get(key) != value)
+    forgetters.foreach(_(macAddresses))
+    change(changes)
+    if !changing then listeners.foreach(_())
 
   /**
    * Gives a room, group, light or virtual group a name, or removes the name of anything but a virtual group, which
@@ -161,5 +215,7 @@ private[ui] final class Preferences(initial: Map[String, String], onChange: (Str
           case Some(v) => values(key) = v
           case None => values -= key
         onChange(key, value)
-      groups = VirtualGroup.load(values.toMap)
+      val current = values.toMap
+      groups = VirtualGroup.load(current)
+      lights = Placement.described(current)
       listeners.foreach(_())

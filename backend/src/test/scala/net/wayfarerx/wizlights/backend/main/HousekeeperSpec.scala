@@ -69,22 +69,23 @@ object HousekeeperSpec extends ZIOSpecDefault:
       f.network,
       clock
     )
-  yield f -> Housekeeper(
-    Duration.fromMillis(discoveryInterval),
-    Duration.fromMillis(silenceTimeout),
-    Duration.fromMillis(10000L),
-    Duration.fromMillis(5000L),
-    2.5,
-    3.0,
-    Duration.fromMillis(100L),
-    announceBackoffs.map(Duration.fromMillis),
-    knownDevices,
-    f.store,
-    f.dispatcher,
-    registrar,
-    f.network,
-    clock
-  )
+    housekeeper <- Housekeeper.make(
+      Duration.fromMillis(discoveryInterval),
+      Duration.fromMillis(silenceTimeout),
+      Duration.fromMillis(10000L),
+      Duration.fromMillis(5000L),
+      2.5,
+      3.0,
+      Duration.fromMillis(100L),
+      announceBackoffs.map(Duration.fromMillis),
+      knownDevices,
+      f.store,
+      f.dispatcher,
+      registrar,
+      f.network,
+      clock
+    )
+  yield f -> housekeeper
 
   /** Returns the messages logged at error level so far. */
   val errors: UIO[Chunk[String]] = ZTestLogger.logOutput.map(_.filter(_.logLevel == LogLevel.Error).map(_.message()))
@@ -123,6 +124,29 @@ object HousekeeperSpec extends ZIOSpecDefault:
       yield assertTrue(
         initial == announcement,
         early.isEmpty,
+        first == announcement,
+        second == announcement,
+        after.isEmpty
+      )
+    },
+    test("reannounce announces again and replaces the pending repetitions") {
+      val announcement = Chunk(Outgoing.Broadcast(GetPilotRequest()), Outgoing.Broadcast(GetSystemConfigRequest()))
+      for
+        (f, housekeeper) <- housekeeper(Set.empty, discoveryInterval = 60000L, announceBackoffs = List(100L, 200L))
+        _ <- housekeeper.run
+        _ <- settle
+        _ <- advance(150L)
+        _ <- f.network.drain
+        _ <- housekeeper.reannounce *> settle
+        immediate <- f.network.drain
+        _ <- advance(100L)
+        first <- f.network.drain
+        _ <- advance(200L)
+        second <- f.network.drain
+        _ <- advance(10000L)
+        after <- f.network.drain
+      yield assertTrue(
+        immediate == announcement,
         first == announcement,
         second == announcement,
         after.isEmpty

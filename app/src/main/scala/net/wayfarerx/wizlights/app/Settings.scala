@@ -30,8 +30,9 @@ import zio.{IO, Queue, Ref, Scope, Task, UIO, URIO, ZIO}
 
 /**
  * The settings the user has made in the application, kept in a properties file: the names the user has given to rooms,
- * groups and lights, stored under the keys `room-<room>`, `group-<room>-<group>` and `light-<MAC address>`, and the
- * user's virtual groups, stored as described by [[VirtualGroup]].
+ * groups and lights, stored under the keys `room-<room>`, `group-<room>-<group>` and `light-<MAC address>`, where each
+ * light was last seen, stored as described by [[Placement]], and the user's virtual groups, stored as described by
+ * [[VirtualGroup]].
  *
  * Settings are held in memory and written back to the file in the background whenever they change. Changes made while a
  * write is in progress are combined into the next one, and any change still pending when the scope closes is written
@@ -91,7 +92,8 @@ object Settings:
 
   /** The comment written at the top of the file. */
   private val Comment =
-    "WiZ Lights names (room-<room>, group-<room>-<group>, light-<MAC>) and groups (virtual-<id>, virtual-<id>-members)."
+    "WiZ Lights names (room-<room>, group-<room>-<group>, light-<MAC>), light locations (light-<MAC>-location) " +
+      "and groups (virtual-<id>, virtual-<id>-members)."
 
   /**
    * Loads the settings from a file and keeps it up to date while the scope is open.

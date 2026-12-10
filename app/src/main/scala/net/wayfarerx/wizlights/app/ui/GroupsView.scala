@@ -17,13 +17,12 @@ package net.wayfarerx.wizlights
 package app
 package ui
 
-import scala.jdk.OptionConverters.*
-
 import javafx.scene.control as jfxsc
 import javafx.scene.input.{KeyCode, KeyEvent}
 
 import scalafx.beans.property.{ReadOnlyBooleanProperty, ReadOnlyBooleanWrapper}
 
+import model.Light
 import VirtualGroup.Member
 
 /**
@@ -31,14 +30,14 @@ import VirtualGroup.Member
  *
  * The (hidden) root contains the virtual groups, and each virtual group contains its members: rooms, groups and
  * lights. A room or group member is laid out like the same room or group on the Devices tab, holding whichever lights
- * are in it now. A member is shown even while none of its lights have been seen, so it can still be removed. The same
- * light can appear more than once, in different virtual groups or in one, and each of its items follows it.
+ * are in it now or were last seen in it. A member is shown even while it holds no lights, so it can still be removed.
+ * The same light can appear more than once, in different virtual groups or in one, and each of its items follows it.
  *
  * Right-clicking the selection offers to create a virtual group, edit the members of the virtual group the selection
  * is in, add the selection to a virtual group, remove the selected members from their virtual groups, delete the
- * selected virtual groups, and rename a single item. Pressing delete or backspace removes the selected members and,
- * once the user confirms it, deletes the selected virtual groups. Otherwise, it behaves as described by
- * [[LightingView]].
+ * selected virtual groups, rename a single item, and forget the selected unavailable lights. Pressing delete or
+ * backspace removes the selected members and, once the user confirms it, deletes the selected virtual groups.
+ * Otherwise, it behaves as described by [[LightingView]].
  *
  * @param preferences The names and virtual groups to show and change.
  * @param onCreated   Called with the ID of each virtual group created from this view, so it can be revealed.
@@ -88,7 +87,7 @@ private[ui] final class GroupsView(preferences: Preferences, onCreated: Int => U
   /** Lets the user choose the members of the virtual group the selection is in, if it is all in one. */
   def editMembers(): Unit =
     contextGroup.flatMap(preferences.virtualGroup).foreach: group =>
-      MembersDialog.show(window, group, lights.values, labelOf).foreach(preferences.setMembers(group.id, _))
+      MembersDialog.show(window, group, placed, labelOf).foreach(preferences.setMembers(group.id, _))
 
   /* Lay out the virtual groups and their members. */
   override protected def layout: Seq[Entry] =
@@ -107,7 +106,8 @@ private[ui] final class GroupsView(preferences: Preferences, onCreated: Int => U
       renameItems,
       Option.when(memberships.nonEmpty)(menuItem("Remove from Group", removeSelected())).toSeq ++
         Option.when(groups.nonEmpty):
-          menuItem(if groups.sizeIs == 1 then "Delete Group…" else s"Delete ${groups.size} Groups…", removeSelected())
+          menuItem(if groups.sizeIs == 1 then "Delete Group…" else s"Delete ${groups.size} Groups…", removeSelected()),
+      forgetItems
     )
 
   /* Remove the selection when delete or backspace is pressed. */
@@ -131,12 +131,14 @@ private[ui] final class GroupsView(preferences: Preferences, onCreated: Int => U
    */
   private def memberEntry(prefix: String, member: Member): Entry =
     val inside = s"$prefix${member.key}/"
-    val all = lights.values.toSeq
+    val all = placed
     member match
-      case Member.RoomMember(room) => roomEntry(inside, room, all.filter(_.room.contains(room)))
+      case Member.RoomMember(room) => roomEntry(inside, room, all.filter(_.placement.exists(_.room == room)))
       case Member.GroupMember(room, group) =>
-        groupEntry(inside, room, group, all.filter(light => light.room.contains(room) && light.group.contains(group)))
-      case Member.LightMember(macAddress) => lightEntry(inside, macAddress, lights.get(macAddress))
+        val inGroup = all.filter(_.placement.contains(Placement(room, Some(group))))
+        groupEntry(inside, room, group, inGroup.map(_.light))
+      case Member.LightMember(macAddress) =>
+        lightEntry(inside, lights.getOrElse(macAddress, Light(macAddress, None, None)))
 
   /** The IDs of the selected virtual groups. */
   private def selectedGroups: Seq[Int] =
@@ -160,14 +162,11 @@ private[ui] final class GroupsView(preferences: Preferences, onCreated: Int => U
    */
   private def confirmDelete(ids: Seq[Int]): Boolean =
     val names = ids.flatMap(preferences.virtualGroup).map(_.name)
-    val delete = jfxsc.ButtonType("Delete", jfxsc.ButtonBar.ButtonData.OK_DONE)
-    val alert = jfxsc.Alert(jfxsc.Alert.AlertType.CONFIRMATION)
-    alert.setTitle(if names.sizeIs == 1 then "Delete Group" else "Delete Groups")
-    alert.setHeaderText(names match
-      case Seq(name) => s"Delete the group “$name”?"
-      case _ => s"Delete ${names.size} groups?"
+    val one = names.sizeIs == 1
+    confirm(
+      window,
+      if one then "Delete Group" else "Delete Groups",
+      if one then s"Delete the group \u201c${names.head}\u201d?" else s"Delete ${names.size} groups?",
+      s"The rooms, groups and lights in ${if one then "it" else "them"} aren't changed.",
+      "Delete"
     )
-    alert.setContentText(s"The rooms, groups and lights in ${if names.sizeIs == 1 then "it" else "them"} aren't changed.")
-    alert.getButtonTypes.setAll(delete, jfxsc.ButtonType.CANCEL)
-    window.foreach(owner => alert.initOwner(owner))
-    alert.showAndWait().toScala.contains(delete)

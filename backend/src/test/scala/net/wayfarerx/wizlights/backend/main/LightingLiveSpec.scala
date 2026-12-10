@@ -20,7 +20,7 @@ package main
 
 import java.net.InetAddress
 
-import zio.{Clock, Scope, UIO, URIO, ZIO, ZLayer}
+import zio.{Chunk, Clock, Scope, UIO, URIO, ZIO, ZLayer}
 import zio.test.*
 
 import model.*
@@ -129,6 +129,17 @@ object LightingLiveSpec extends ZIOSpecDefault:
         stream <- lighting.subscribe
         lights <- stream.take(2).runCollect
       yield assertTrue(lights.map(_._1.macAddress).toList == List(device(0), device(1)))
+    },
+    test("refresh announces this controller again") {
+      for
+        (lighting, network) <- lighting
+        _ <- settle
+        _ <- network.drain
+        _ <- lighting.refresh *> settle
+        published <- network.published.get
+      yield assertTrue(
+        published.take(2) == Chunk(Outgoing.Broadcast(GetPilotRequest()), Outgoing.Broadcast(GetSystemConfigRequest()))
+      )
     },
     test("closing the service deregisters from the registered devices") {
       for

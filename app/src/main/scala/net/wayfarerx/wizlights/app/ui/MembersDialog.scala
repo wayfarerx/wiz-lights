@@ -24,16 +24,15 @@ import javafx.scene.control as jfxsc
 import javafx.scene.control.cell.CheckBoxTreeCell
 import javafx.stage.Window
 
-import model.Light
 import VirtualGroup.Member
-import LightingView.{Entry, Kind}
+import LightingView.{Entry, Kind, Placed}
 
 /**
  * A dialog that lets the user choose the members of a virtual group from a checklist.
  *
- * The checklist shows every room, group and light that has been seen, laid out as on the Devices tab, followed by any
- * members that haven't been seen. Each box is checked if that room, group or light is a member, and checking a room or
- * group makes it a member without checking the lights in it.
+ * The checklist shows every room, group and light that has been seen or the settings describe, laid out as on the
+ * Devices tab, followed by any members that aren't among them. Each box is checked if that room, group or light is a
+ * member, and checking a room or group makes it a member without checking the lights in it.
  */
 private[ui] object MembersDialog:
 
@@ -42,14 +41,14 @@ private[ui] object MembersDialog:
    *
    * @param owner   The window the dialog belongs to, if any.
    * @param group   The virtual group whose members to choose.
-   * @param lights  Every light that has been seen.
+   * @param lights  Every light that has been seen or the settings describe, with where it belongs.
    * @param labelOf Returns the label of a room, group or light.
    * @return The members the user chose, or none if the user cancelled.
    */
   def show(
     owner: Option[Window],
     group: VirtualGroup,
-    lights: Iterable[Light],
+    lights: Iterable[Placed],
     labelOf: Kind => String
   ): Option[Seq[Member]] =
     val laidOut = LightingView.topology(lights)
