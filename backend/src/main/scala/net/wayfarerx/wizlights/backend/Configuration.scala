@@ -47,6 +47,8 @@ import zio.{IO, ZIO}
  * @param purgeFactor       The number of discovery intervals between purges.
  * @param topologyDebounce  The time to wait for the local network topology to settle before reacting to it.
  * @param renewalFraction   The fraction of the registration TTL after which a registration is renewed.
+ * @param announceBackoffs  The durations to wait between repeating the start-up announcement, which is sent more than
+ *                          once because devices on Wi-Fi often miss a single broadcast.
  * @param retryBackoffs     The durations to wait between retrying outgoing messages.
  * @param knownDevices      The known device addresses for discovering lights across subnets.
  */
@@ -70,6 +72,7 @@ case class Configuration private(
   purgeFactor: Double,
   topologyDebounce: FiniteDuration,
   renewalFraction: Double,
+  announceBackoffs: List[FiniteDuration],
   retryBackoffs: List[FiniteDuration],
   knownDevices: Set[InetAddress]
 )
@@ -149,6 +152,12 @@ object Configuration:
    */
   val DefaultRenewalFraction: Double = 0.45
 
+  /**
+   * The default durations to wait between repeating the start-up announcement, so it goes out at 0, 1, 3 and 7
+   * seconds. Devices that miss all of them are found by the next discovery broadcast.
+   */
+  val DefaultAnnounceBackoffs: List[FiniteDuration] = 1.second :: 2.seconds :: 4.seconds :: Nil
+
   /** The default durations to wait between retrying outgoing messages. */
   val DefaultRetryBackoffs: List[FiniteDuration] = 200.milliseconds :: 350.milliseconds :: 500.milliseconds :: Nil
 
@@ -179,6 +188,8 @@ object Configuration:
    * @param purgeFactor       The number of discovery intervals between purges.
    * @param topologyDebounce  The time to wait for the local network topology to settle before reacting to it.
    * @param renewalFraction   The fraction of the registration TTL after which a registration is renewed.
+   * @param announceBackoffs  The durations to wait between repeating the start-up announcement, which is sent more
+   *                          than once because devices on Wi-Fi often miss a single broadcast.
    * @param retryBackoffs     The durations to wait between retrying outgoing messages.
    * @param knownDevices      The known device addresses for discovering lights across subnets.
    * @return A new backend configuration.
@@ -203,6 +214,7 @@ object Configuration:
     purgeFactor: Double = DefaultPurgeFactor,
     topologyDebounce: FiniteDuration = DefaultTopologyDebounce,
     renewalFraction: Double = DefaultRenewalFraction,
+    announceBackoffs: Iterable[FiniteDuration] = DefaultAnnounceBackoffs,
     retryBackoffs: Iterable[FiniteDuration] = DefaultRetryBackoffs,
     knownDevices: Iterable[InetAddress] = DefaultKnownDevices
   ): IO[IllegalArgumentException, Configuration] =
@@ -225,7 +237,8 @@ object Configuration:
       validPurgeFactor(purgeFactor) validate
       validTopologyDebounce(topologyDebounce) validate
       validRenewalFraction(renewalFraction) validate
-      validRetryBackoffs(retryBackoffs)map { _ =>
+      validAnnounceBackoffs(announceBackoffs) validate
+      validRetryBackoffs(retryBackoffs) map { _ =>
       Configuration(
         incomingWindow,
         commandPort,
@@ -246,6 +259,7 @@ object Configuration:
         purgeFactor,
         topologyDebounce,
         renewalFraction,
+        announceBackoffs.toList,
         retryBackoffs.toList,
         knownDevices.toSet
       )
@@ -413,6 +427,24 @@ object Configuration:
   private def validRenewalFraction(renewalFraction: Double): IO[IllegalArgumentException, Unit] =
     ZIO.fail(IllegalArgumentException(s"Invalid renewal fraction: $renewalFraction."))
       .unless(renewalFraction > 0.0 && renewalFraction < 0.5).unit
+
+  /**
+   * Validates that the announce backoffs are all positive durations.
+   *
+   * @param announceBackoffs The announce backoffs to validate.
+   */
+  private def validAnnounceBackoffs(announceBackoffs: Iterable[FiniteDuration]): IO[IllegalArgumentException, Unit] =
+    announceBackoffs.foldLeft[IO[IllegalArgumentException, Unit]](ZIO.unit): (u, a) =>
+      u validate validAnnounceBackoff(a)
+
+  /**
+   * Validates that an announce backoff is a positive duration.
+   *
+   * @param announceBackoff The announce backoff to validate.
+   */
+  private def validAnnounceBackoff(announceBackoff: FiniteDuration): IO[IllegalArgumentException, Unit] =
+    ZIO.fail(IllegalArgumentException(s"Invalid announce backoff: $announceBackoff."))
+      .unless(announceBackoff > Duration.Zero).unit
 
   /**
    * Validates that the retry backoffs are all positive durations.

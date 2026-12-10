@@ -28,7 +28,8 @@ import protocol.*
 /**
  * Runs the background work that keeps the known devices current.
  *
- *  - `announce` once, at start-up.
+ *  - `announce` at start-up, and again after each of the announce backoffs, because devices on Wi-Fi often miss a
+ *    single broadcast.
  *  - `discover` every discovery interval.
  *  - `watch` every quarter of the silence timeout.
  *  - Registration refresh every half registration lifetime or half push timeout, whichever is shorter.
@@ -42,6 +43,7 @@ import protocol.*
  * @param inactivityFactor  The number of discovery intervals a silent device has before it is marked unreachable.
  * @param purgeFactor       The number of discovery intervals between purges.
  * @param topologyDebounce  The time to wait for the local network topology to settle before reacting to it.
+ * @param announceBackoffs  The durations to wait between repeating the start-up announcement.
  * @param knownDevices      The IP addresses of devices that broadcasts do not reach.
  * @param store             The known devices.
  * @param dispatcher        The dispatcher that sends requests to devices.
@@ -57,6 +59,7 @@ private final class Housekeeper(
   inactivityFactor: Double,
   purgeFactor: Double,
   topologyDebounce: Duration,
+  announceBackoffs: List[Duration],
   knownDevices: Set[InetAddress],
   store: Devices,
   dispatcher: Dispatcher,
@@ -82,6 +85,7 @@ private final class Housekeeper(
       .runDrain
       .forkScoped
     _ <- announce
+    _ <- ZIO.foreachDiscard(announceBackoffs)(backoff => logged("announcement")(announce).delay(backoff)).forkScoped
     _ <- logged("discovery")(discover).repeat(Schedule.fixed(discoveryInterval)).delay(discoveryInterval).forkScoped
     _ <- logged("watch")(watch).repeat(Schedule.fixed(watchInterval)).delay(watchInterval).forkScoped
     _ <- logged("registration")(registrar.refreshAll).repeat(Schedule.fixed(registrar.refreshInterval)).forkScoped

@@ -57,6 +57,7 @@ object ConfigurationSpec extends ZIOSpecDefault:
         config.purgeFactor == Configuration.DefaultPurgeFactor,
         config.topologyDebounce == Configuration.DefaultTopologyDebounce,
         config.renewalFraction == Configuration.DefaultRenewalFraction,
+        config.announceBackoffs == Configuration.DefaultAnnounceBackoffs,
         config.retryBackoffs == Configuration.DefaultRetryBackoffs,
         config.knownDevices == Configuration.DefaultKnownDevices
       )
@@ -67,6 +68,7 @@ object ConfigurationSpec extends ZIOSpecDefault:
         InetAddress.getByName("192.168.1.20")
       )
       val customBackoffs = List(100.milliseconds, 250.milliseconds)
+      val customAnnouncements = List(2.seconds, 5.seconds)
       for
         config <- Configuration.make(
           incomingWindow = 1000,
@@ -88,6 +90,7 @@ object ConfigurationSpec extends ZIOSpecDefault:
           purgeFactor = 4.0,
           topologyDebounce = 1.second,
           renewalFraction = 0.4,
+          announceBackoffs = customAnnouncements,
           retryBackoffs = customBackoffs,
           knownDevices = customDevices
         )
@@ -111,18 +114,19 @@ object ConfigurationSpec extends ZIOSpecDefault:
         config.purgeFactor == 4.0,
         config.topologyDebounce == 1.second,
         config.renewalFraction == 0.4,
+        config.announceBackoffs == customAnnouncements,
         config.retryBackoffs == customBackoffs,
         config.knownDevices == customDevices.toSet,
         config == config,
         config.hashCode == config.hashCode,
         config.toString.contains("Configuration"),
         config match
-          case Configuration(iw, cp, lp, di, ri, rt, pu, st, pt, sm, cw, bp, it, gh, rs, ia, pf, td, rf, rb, kd) =>
+          case Configuration(iw, cp, lp, di, ri, rt, pu, st, pt, sm, cw, bp, it, gh, rs, ia, pf, td, rf, ab, rb, kd) =>
             iw == 1000 && cp == 12345 && lp == 12346 && di == 10.seconds && ri == 15.seconds &&
               rt == 2.minutes && pu == 45.seconds && st == 12.seconds && pt == 1.minute && sm == 30.minutes &&
               cw == 75.milliseconds && bp == 10.milliseconds && it == 45.seconds && gh == 250.milliseconds &&
               rs == 750.milliseconds && ia == 3.0 && pf == 4.0 && td == 1.second && rf == 0.4 &&
-              rb == customBackoffs && kd == customDevices.toSet
+              ab == customAnnouncements && rb == customBackoffs && kd == customDevices.toSet
       )
     },
     test("reject invalid incoming windows") {
@@ -276,6 +280,18 @@ object ConfigurationSpec extends ZIOSpecDefault:
         half <- Configuration.make(renewalFraction = 0.5).exit
       yield assert(zero)(fails(isSubtype[IllegalArgumentException](anything))) &&
         assert(half)(fails(isSubtype[IllegalArgumentException](anything)))
+    },
+    test("support empty announce backoffs") {
+      for
+        config <- Configuration.make(announceBackoffs = Nil)
+      yield assertTrue(config.announceBackoffs.isEmpty)
+    },
+    test("reject invalid announce backoffs") {
+      for
+        zero <- Configuration.make(announceBackoffs = List(1.second, Duration.Zero)).exit
+        negative <- Configuration.make(announceBackoffs = List(negativeSecond)).exit
+      yield assert(zero)(fails(isSubtype[IllegalArgumentException](anything))) &&
+        assert(negative)(fails(isSubtype[IllegalArgumentException](anything)))
     },
     test("support empty retry backoffs") {
       for

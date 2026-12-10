@@ -197,6 +197,7 @@ object LightingLive:
       configuration.inactivityFactor,
       configuration.purgeFactor,
       Duration.fromScala(configuration.topologyDebounce),
+      configuration.announceBackoffs.map(Duration.fromScala),
       configuration.knownDevices,
       store,
       dispatcher,

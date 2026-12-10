@@ -34,7 +34,8 @@ import RecordingNetwork.*
  *
  * Unless a test says otherwise, discovery runs every second, reachable devices are probed after a minute of silence,
  * devices are marked unreachable after 2.5 seconds of silence, purges run every three seconds, silent devices are
- * forgotten after ten seconds, settings are read again after five seconds, and topology changes settle for 100 ms.
+ * forgotten after ten seconds, settings are read again after five seconds, topology changes settle for 100 ms, and the
+ * start-up announcement is not repeated.
  */
 object HousekeeperSpec extends ZIOSpecDefault:
 
@@ -47,12 +48,14 @@ object HousekeeperSpec extends ZIOSpecDefault:
    * @param knownDevices      The IP addresses of devices that broadcasts do not reach.
    * @param discoveryInterval The time between discovery attempts, in milliseconds.
    * @param silenceTimeout    The time without hearing from a reachable device after which it is probed, in milliseconds.
+   * @param announceBackoffs  The times to wait between repeating the start-up announcement, in milliseconds.
    * @return The dispatcher fixture and the housekeeper.
    */
   def housekeeper(
     knownDevices: Set[InetAddress] = Set(remote),
     discoveryInterval: Long = 1000L,
-    silenceTimeout: Long = 60000L
+    silenceTimeout: Long = 60000L,
+    announceBackoffs: List[Long] = Nil
   ): URIO[Scope, (Fixture, Housekeeper)] = for
     f <- DispatcherSpec.fixture()
     clock <- ZIO.clock
@@ -74,6 +77,7 @@ object HousekeeperSpec extends ZIOSpecDefault:
     2.5,
     3.0,
     Duration.fromMillis(100L),
+    announceBackoffs.map(Duration.fromMillis),
     knownDevices,
     f.store,
     f.dispatcher,
@@ -99,6 +103,29 @@ object HousekeeperSpec extends ZIOSpecDefault:
           Outgoing.Send(Set(remote), GetPilotRequest()),
           Outgoing.Send(Set(remote), GetSystemConfigRequest())
         )
+      )
+    },
+    test("run repeats the announcement after each announce backoff") {
+      val announcement = Chunk(Outgoing.Broadcast(GetPilotRequest()), Outgoing.Broadcast(GetSystemConfigRequest()))
+      for
+        (f, housekeeper) <- housekeeper(Set.empty, discoveryInterval = 60000L, announceBackoffs = List(100L, 200L))
+        _ <- housekeeper.run
+        _ <- settle
+        initial <- f.network.drain
+        _ <- advance(99L)
+        early <- f.network.drain
+        _ <- advance(1L)
+        first <- f.network.drain
+        _ <- advance(200L)
+        second <- f.network.drain
+        _ <- advance(10000L)
+        after <- f.network.drain
+      yield assertTrue(
+        initial == announcement,
+        early.isEmpty,
+        first == announcement,
+        second == announcement,
+        after.isEmpty
       )
     },
     test("run only broadcasts when there are no known devices") {
