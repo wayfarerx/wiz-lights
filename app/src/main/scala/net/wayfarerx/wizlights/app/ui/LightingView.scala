@@ -191,7 +191,7 @@ private[ui] abstract class LightingView(preferences: Preferences, onCreated: Int
    *
    * @return The lights this view knows, by MAC address.
    */
-  protected final def lights: Map[MacAddress, Light] =
+  private[ui] final def lights: Map[MacAddress, Light] =
     preferences.describedLights.keys.map(macAddress => macAddress -> Light(macAddress, None, None)).toMap ++ known
 
   /**

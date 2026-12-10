@@ -21,7 +21,8 @@ import scalafx.beans.property.{ReadOnlyObjectProperty, ReadOnlyObjectWrapper}
 import scalafx.scene.control.{Button, Tooltip}
 import scalafx.scene.layout.{BorderPane, HBox, Priority, StackPane, VBox}
 
-import model.Light
+import model.{Light, MacAddress}
+import VirtualGroup.Member
 
 /**
  * The side of the main window that lists the lights, in two tabs: Devices, which shows the rooms, groups and lights
@@ -165,6 +166,18 @@ final class Sidebar(
    */
   private[ui] def show(tab: TabBar.Tab): Unit =
     tabs.select(tab)
+
+  /**
+   * Captures the state of every light whose status is known, with the names the user gave them.
+   *
+   * @return The snapshot of the lights.
+   */
+  private[ui] def snapshot: Snapshot =
+    Snapshot.of(devices.lights.values, macAddress => preferences.name(Member.LightMember(macAddress).key))
+
+  /** Returns every light that has been seen or the settings describe, by MAC address. */
+  private[ui] def lights: Map[MacAddress, Light] =
+    devices.lights
 
   /** Looks for lights on the network again, as at start-up. */
   private[ui] def refresh(): Unit =

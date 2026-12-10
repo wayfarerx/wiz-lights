@@ -26,8 +26,9 @@ import model.{Light, MacAddress, Update}
 /**
  * The application's menu bar, which macOS shows at the top of the screen.
  *
- *  - **File**: New Group (⌘N), New Group from Selection (⌃⌘N) and Close Window (⌘W). Closing the window quits the
- *    application. macOS adds the application menu, with Hide and Quit (⌘Q).
+ *  - **File**: New Group (⌘N), New Group from Selection (⌃⌘N), Open… (⌘O), Close Window (⌘W) and Save… (⌘S). Open
+ *    and Save apply and save the state of the lights in `.wiz-lights` files, through [[SnapshotFiles]]. Closing the
+ *    window quits the application. macOS adds the application menu, with Hide and Quit (⌘Q).
  *  - **Edit**: Undo, Redo, Cut, Copy, Paste, Delete and Select All act on the text field being typed in, such as a name
  *    being edited. Otherwise, Delete removes the selection in the Groups tab and Select All selects every item in the
  *    selected tab. Deselect All (⇧⌘A) and Rename act on the selected tab.
@@ -61,6 +62,15 @@ private[app] final class AppMenuBar(
   /** File ▸ New Group from Selection. */
   private val newGroupFromSelection =
     item("New Group from Selection", "Ctrl+Shortcut+N")(sidebar.active.createGroupFromSelection())
+
+  /** Saves and opens the state of the lights. */
+  private val files = SnapshotFiles(sidebar, changes)
+
+  /** File ▸ Open. */
+  private val openFile = item("Open…", "Shortcut+O")(files.open(stage))
+
+  /** File ▸ Save. */
+  private val saveFile = item("Save…", "Shortcut+S")(files.save(stage))
 
   /** File ▸ Close Window. */
   private val closeWindow = item("Close Window", "Shortcut+W")(stage.foreach(_.close()))
@@ -153,7 +163,7 @@ private[app] final class AppMenuBar(
   groupsTab.setToggleGroup(tabs)
   setUseSystemMenuBar(true)
   getMenus.setAll(
-    menu("File", newGroup, newGroupFromSelection, separator, closeWindow),
+    menu("File", newGroup, newGroupFromSelection, openFile, separator, closeWindow, saveFile),
     menu("Edit", undo, redo, separator, cut, copy, paste, delete, separator, selectAll, deselectAll, separator, rename),
     menu("View", devicesTab, groupsTab, separator, expandAll, collapseAll, separator, refresh),
     menu("Lights", turnOn, turnOff, separator, deviceDetails, separator, forget),
