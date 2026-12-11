@@ -52,19 +52,28 @@
 
 /*
  * The focused row, which keyboard navigation moves, is outlined while the tree has the focus, unless it is selected,
- * which already shows where it is.
+ * which already shows where it is. The outline is made of backgrounds, because a border would indent the row.
  */
-/*noinspection CssInvalidPseudoSelector,CssUnknownProperty*/
+/*noinspection CssInvalidPseudoSelector*/
 .light-tree:focused .tree-cell:filled:focused {
-    -fx-border-color: -wl-accent;
-    -fx-border-width: 1;
-    -fx-border-insets: 0.0769em 0.4615em;
-    -fx-border-radius: 0.4615em;
+    -fx-background-color: -wl-accent, -wl-surface;
+    -fx-background-insets: 0.0769em 0.4615em, 0.1538em 0.5385em;
+    -fx-background-radius: 0.4615em, 0.3846em;
 }
 
 /*noinspection CssInvalidPseudoSelector*/
-.light-tree:focused .tree-cell:filled:focused:selected {
-    -fx-border-color: transparent;
+.light-tree:focused .tree-cell:filled:focused:hover {
+    -fx-background-color: -wl-accent, -wl-surface, -wl-hover;
+    -fx-background-insets: 0.0769em 0.4615em, 0.1538em 0.5385em, 0.1538em 0.5385em;
+    -fx-background-radius: 0.4615em, 0.3846em, 0.3846em;
+}
+
+/*noinspection CssInvalidPseudoSelector*/
+.light-tree:focused .tree-cell:filled:focused:selected,
+.light-tree:focused .tree-cell:filled:focused:selected:hover {
+    -fx-background-color: -wl-selection;
+    -fx-background-insets: 0.0769em 0.4615em;
+    -fx-background-radius: 0.4615em;
 }
 
 /* A light that hasn't been seen or is unreachable. */

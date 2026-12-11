@@ -18,6 +18,7 @@ package app
 package ui
 
 import scalafx.beans.property.{ReadOnlyObjectProperty, ReadOnlyObjectWrapper}
+import scalafx.geometry.Pos
 import scalafx.scene.control.{Button, Tooltip}
 import scalafx.scene.layout.{BorderPane, HBox, Priority, StackPane, VBox}
 
@@ -135,6 +136,7 @@ final class Sidebar(
   private val body = new StackPane:
     children = Seq(TabBar.body(devicesTab, devicesPane), TabBar.body(groupsTab, groupsPane))
 
+  placeholder.alignment = Pos.TopCenter
   placeholder.mouseTransparent = true
   placeholder.visible <== !groups.hasGroups
   VBox.setVgrow(body, Priority.Always)
