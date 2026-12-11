@@ -29,7 +29,9 @@ sbt app/jpackageDmg             # build app/target/jpackage/dmg/WiZ Lights-<vers
 
 No formatter or linter is configured.
 
-`apiJS` tests run on Node.js, so `sbt test` fails in `apiJS` if the local `node` is broken (for example, after a Homebrew ICU upgrade). Test the JVM modules individually in that case.
+`apiJS` tests run on Node.js, so `sbt test` fails in `apiJS` if the `node` on the `PATH` is broken. Use nvm's: Homebrew's copy is unlinked because it broke when ICU was upgraded. ZIO Test's final count is too low on Scala.js, so check the listed specs instead (they are the same as `apiJVM`'s).
+
+Libraries the `api` module uses are declared in `build.sbt` as `Def.setting(… %%% …)` and used with `.value`. With `%%`, `apiJS` silently gets the JVM builds: its POM is unusable and `apiJS/test` finds no tests but succeeds. `sbt-scalajs` must be at least the Scala.js version those libraries were built with (1.22.0 for ZIO 2.1.27).
 
 If tests fail with `NoClassDefFoundError` right after a clean, an IDE build (e.g. IntelliJ's sbt shell) may be writing to `target/` at the same time. Rerun without cleaning.
 
