@@ -21,14 +21,15 @@ import javafx.scene.control as jfxsc
 import javafx.scene.input.KeyCombination
 import javafx.stage.Stage
 
-import model.{Light, MacAddress, Update}
+import model.{MacAddress, Update}
 
 /**
  * The application's menu bar, which macOS shows at the top of the screen.
  *
- *  - **File**: New Group (⌘N), New Group from Selection (⌃⌘N), Open… (⌘O), Close Window (⌘W) and Save… (⌘S). Open
- *    and Save apply and save the state of the lights in `.wiz-lights` files, through [[SnapshotFiles]]. Closing the
- *    window quits the application. macOS adds the application menu, with Hide and Quit (⌘Q).
+ *  - **File**: New Group (⌘N), New Group from Selection (⌃⌘N), Load… (⌘O), Save… (⌘S) and Close Window (⌘W). Load
+ *    and Save apply and save the state of the lights in `.wiz-lights` files, through [[SnapshotFiles]]. Save only
+ *    saves the selection in the selected tab, if there is one, and is then labeled Save Selection…. Closing the window
+ *    quits the application. macOS adds the application menu, with Hide and Quit (⌘Q).
  *  - **Edit**: Undo, Redo, Cut, Copy, Paste, Delete and Select All act on the text field being typed in, such as a name
  *    being edited. Otherwise, Delete removes the selection in the Groups tab and Select All selects every item in the
  *    selected tab. Deselect All (⇧⌘A) and Rename act on the selected tab.
@@ -63,13 +64,13 @@ private[app] final class AppMenuBar(
   private val newGroupFromSelection =
     item("New Group from Selection", "Ctrl+Shortcut+N")(sidebar.active.createGroupFromSelection())
 
-  /** Saves and opens the state of the lights. */
+  /** Saves and loads the state of the lights. */
   private val files = SnapshotFiles(sidebar, changes)
 
-  /** File ▸ Open. */
-  private val openFile = item("Open…", "Shortcut+O")(files.open(stage))
+  /** File ▸ Load. */
+  private val loadFile = item("Load…", "Shortcut+O")(files.load(stage))
 
-  /** File ▸ Save. */
+  /** File ▸ Save, or Save Selection while anything is selected. */
   private val saveFile = item("Save…", "Shortcut+S")(files.save(stage))
 
   /** File ▸ Close Window. */
@@ -163,7 +164,7 @@ private[app] final class AppMenuBar(
   groupsTab.setToggleGroup(tabs)
   setUseSystemMenuBar(true)
   getMenus.setAll(
-    menu("File", newGroup, newGroupFromSelection, openFile, separator, closeWindow, saveFile),
+    menu("File", newGroup, newGroupFromSelection, separator, loadFile, saveFile, separator, closeWindow),
     menu("Edit", undo, redo, separator, cut, copy, paste, delete, separator, selectAll, deselectAll, separator, rename),
     menu("View", devicesTab, groupsTab, separator, expandAll, collapseAll, separator, refresh),
     menu("Lights", turnOn, turnOff, separator, deviceDetails, separator, forget),
@@ -203,12 +204,13 @@ private[app] final class AppMenuBar(
     paste.setDisable(!editable)
     val removable = showingGroups && sidebar.groups.canRemove.value
     delete.setDisable(if typing then !editable || precise && !selected else !removable)
+    saveFile.setText(if sidebar.hasSelection then "Save Selection…" else "Save…")
     deselectAll.setDisable(typing || view.selectedNodes.isEmpty)
     rename.setDisable(typing || !view.canRename)
     newGroupFromSelection.setDisable(view.selectedDeviceMembers.isEmpty)
     devicesTab.setSelected(!showingGroups)
     groupsTab.setSelected(showingGroups)
-    val reachable = targets.exists(_.status.isDefined)
+    val reachable = sidebar.targets.exists(_.status.isDefined)
     turnOn.setDisable(!reachable)
     turnOff.setDisable(!reachable)
     deviceDetails.setDisable(sidebar.selectedLight.value.isEmpty)
@@ -238,17 +240,13 @@ private[app] final class AppMenuBar(
     Option(getScene).flatMap(scene => Option(scene.getWindow)).collect:
       case window: Stage => window
 
-  /** Returns the selected lights: the only one selected, or every light in the selected items. */
-  private def targets: Seq[Light] =
-    (sidebar.selectedLight.value.toSeq ++ sidebar.selectedLights.value).distinctBy(_.macAddress)
-
   /**
    * Turns the selected reachable lights on or off.
    *
    * @param enabled True to turn them on, false to turn them off.
    */
   private def switch(enabled: Boolean): Unit =
-    targets.filter(_.status.isDefined).foreach(light => changes(light.macAddress, Update.Enabled(enabled)))
+    sidebar.targets.filter(_.status.isDefined).foreach(light => changes(light.macAddress, Update.Enabled(enabled)))
 
 /**
  * Definitions associated with the application's menu bar.

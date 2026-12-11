@@ -28,9 +28,11 @@ import model.{MacAddress, Update}
 /**
  * Saves the state of the lights to `.wiz-lights` files and applies the states in them, as described by [[Snapshot]].
  *
- * Saving writes every light whose status is known. Opening a file sends each saved status to its light if that light is
- * reachable now, and then lists the saved lights that couldn't be reached, which are left as they are. Failures to read
- * or write a file are shown in an alert. The folder of the last file opened or saved is offered first the next time.
+ * Saving writes the lights selected in the sidebar's selected tab, or every light if nothing is selected there. Lights
+ * whose status isn't known are left out, and if that leaves none, an alert says so instead. Loading a file sends each
+ * saved status to its light if that light is reachable now, and then lists the saved lights that couldn't be reached,
+ * which are left as they are. Failures to read or write a file are shown in an alert. The folder of the last file
+ * loaded or saved is offered first the next time.
  *
  * Files are small, so they are read and written on the JavaFX thread while the user waits, like the file dialogs.
  *
@@ -41,33 +43,42 @@ private[ui] final class SnapshotFiles(sidebar: Sidebar, changes: (MacAddress, Up
 
   import SnapshotFiles.*
 
-  /** The folder of the last file opened or saved, if any. */
+  /** The folder of the last file loaded or saved, if any. */
   private var folder: Option[File] = None
 
   /**
-   * Asks the user for a file to save the state of the lights to, and saves it there.
+   * Asks the user for a file to save the state of the selected lights to, or of every light if nothing is selected, and
+   * saves it there. If the state of none of them is known, it says there is nothing to save instead.
    *
    * @param owner The window the dialogs belong to, if any.
    */
   def save(owner: Option[Window]): Unit =
-    val chooser = fileChooser("Save Lights")
-    chooser.setInitialFileName(s"$DefaultName.${Snapshot.Extension}")
-    Option(chooser.showSaveDialog(owner.orNull)).map(file => Snapshot.withExtension(file.toPath)).foreach: file =>
-      remember(file)
-      Snapshot.write(file, sidebar.snapshot).left.foreach: problem =>
-        alert(owner, s"Unable to save ${quoted(file)}", problem)
+    val selection = sidebar.hasSelection
+    val snapshot = sidebar.snapshot
+    if snapshot.lights.isEmpty then
+      val content =
+        if selection then "The selection has no lights that can be reached."
+        else "There are no lights that can be reached."
+      alert(owner, "There is nothing to save", content, jfxsc.Alert.AlertType.WARNING)
+    else
+      val chooser = fileChooser(if selection then "Save Selected Lights" else "Save Lights")
+      chooser.setInitialFileName(s"$DefaultName.${Snapshot.Extension}")
+      Option(chooser.showSaveDialog(owner.orNull)).map(file => Snapshot.withExtension(file.toPath)).foreach: file =>
+        remember(file)
+        Snapshot.write(file, snapshot).left.foreach: problem =>
+          alert(owner, s"Unable to save ${quoted(file)}", problem)
 
   /**
-   * Asks the user for a file to open, and applies the states of the lights in it.
+   * Asks the user for a file to load, and applies the states of the lights in it.
    *
    * @param owner The window the dialogs belong to, if any.
    */
-  def open(owner: Option[Window]): Unit =
-    val chooser = fileChooser("Open Lights")
+  def load(owner: Option[Window]): Unit =
+    val chooser = fileChooser("Load Lights")
     Option(chooser.showOpenDialog(owner.orNull)).map(_.toPath).foreach: file =>
       remember(file)
       Snapshot.read(file) match
-        case Left(problem) => alert(owner, s"Unable to open ${quoted(file)}", problem)
+        case Left(problem) => alert(owner, s"Unable to load ${quoted(file)}", problem)
         case Right(snapshot) => apply(owner, snapshot)
 
   /**
@@ -107,7 +118,7 @@ private[ui] final class SnapshotFiles(sidebar: Sidebar, changes: (MacAddress, Up
   /**
    * Remembers the folder of a file, so it is offered first the next time.
    *
-   * @param file The file that was opened or saved.
+   * @param file The file that was loaded or saved.
    */
   private def remember(file: Path): Unit =
     folder = Option(file.getParent).map(_.toFile)

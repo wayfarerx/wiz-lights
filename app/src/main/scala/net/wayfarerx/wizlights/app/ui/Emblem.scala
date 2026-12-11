@@ -36,14 +36,14 @@ import scalafx.scene.paint.{Color as Paint, CycleMethod, LinearGradient, Stop}
 import scalafx.scene.shape.{Circle, SVGPath}
 import scalafx.scene.transform.Scale
 
-import model.{Color, Scene, Status, Temperature}
+import model.{Color, Light, Scene, Status, Temperature}
 
 /**
  * Shows what one or more lights look like, at any size: a swatch of their colors, glowing while any of them is on, or,
  * while every light that is on shows the same scene, that scene's icon.
  *
  * The swatch is drawn with [[showSwatch]] and the scene with [[showScene]], so a view can decide which scene to show,
- * such as one the user has just chosen. [[show]] does both from the lights' statuses alone. The emblem is themed, so
+ * such as one the user has just chosen. [[show]] does both from the lights alone. The emblem is themed, so
  * it is styled the same wherever it is placed.
  *
  * @param size The width and height of the emblem, which is also the size of a scene icon.
@@ -73,6 +73,15 @@ final class Emblem(size: Double) extends StackPane:
     s"-fx-stroke: -wl-text; -fx-stroke-width: $width; -fx-stroke-dash-array: 0.01 ${gap - 0.01}; " +
       "-fx-stroke-line-cap: round;"
 
+  /** The cross in the middle of the swatch, which is only shown while none of the lights is reachable. */
+  private val cross =
+    val arm = size * CrossRatio
+    new SVGPath:
+      content = s"M${-arm} ${-arm}L$arm ${arm}M${-arm} ${arm}L$arm ${-arm}"
+      strokeWidth = math.max(CrossMinWidth, size * CrossWidthRatio)
+      styleClass += "swatch-cross"
+      visible = false
+
   /** The scene whose icon is shown in place of the swatch, if any. */
   private var shownScene: Option[Scene] = None
 
@@ -80,26 +89,27 @@ final class Emblem(size: Double) extends StackPane:
   minHeight = size
   styleClass += Theme.StyleClass
   stylesheets += Theme.Stylesheet
-  children = Seq(swatch)
+  children = Seq(swatch, cross)
 
   /**
-   * Shows the statuses of some lights: the swatch, and the scene every light that is on agrees on, if any.
+   * Shows some lights: the swatch, and the scene every light that is on agrees on, if any.
    *
-   * @param statuses The known statuses of the lights.
+   * @param lights The lights to show.
    */
-  def show(statuses: Seq[Status]): Unit =
-    showSwatch(statuses)
-    val enabled = statuses.collect { case on: Status.Enabled => on }
+  def show(lights: Seq[Light]): Unit =
+    showSwatch(lights)
+    val enabled = lights.flatMap(_.status).collect { case on: Status.Enabled => on }
     showScene(agreed(enabled.map(selectionOf)).collect { case Selection.Chosen(chosen) => chosen })
 
   /**
-   * Updates the swatch to show the statuses of some lights. It is empty and dashed if no status is known, an empty
-   * dotted outline if no light is on, and otherwise drawn as [[fill]] describes, glowing with the color of the first
-   * light that is on.
+   * Updates the swatch to show some lights. It is a dashed outline with a cross in the middle if no light's status is
+   * known, the same outline without the cross if there are no lights, an empty dotted outline if no light is on, and
+   * otherwise drawn as [[fill]] describes, glowing with the color of the first light that is on.
    *
-   * @param statuses The known statuses of the lights.
+   * @param lights The lights to show.
    */
-  def showSwatch(statuses: Seq[Status]): Unit =
+  def showSwatch(lights: Seq[Light]): Unit =
+    val statuses = lights.flatMap(_.status)
     val enabled = statuses.collect { case on: Status.Enabled => on }
     val paint = fill(enabled)
     if swatch.fill.value != paint.delegate then swatch.fill = paint
@@ -109,6 +119,7 @@ final class Emblem(size: Double) extends StackPane:
     val style = if statuses.nonEmpty && enabled.isEmpty then offStyle else ""
     if swatch.style.value != style then swatch.style = style
     Theme.restyle(swatch, "swatch" +: Option.when(statuses.isEmpty)("swatch-unknown").toSeq*)
+    cross.visible = lights.nonEmpty && statuses.isEmpty
 
   /**
    * Shows the icon of a scene in place of the swatch, or shows the swatch if there is no scene. The icon is only rebuilt
@@ -119,7 +130,7 @@ final class Emblem(size: Double) extends StackPane:
   def showScene(chosen: Option[Scene]): Unit =
     if chosen != shownScene then
       shownScene = chosen
-      children = chosen.fold(Seq(swatch))(shown => Seq(sceneIcon(shown, size)))
+      children = chosen.fold(Seq(swatch, cross))(shown => Seq(sceneIcon(shown, size)))
 
 /**
  * Definitions associated with emblems.
@@ -143,6 +154,15 @@ object Emblem:
 
   /** The fewest dots the outline of lights that are off may have, so it still reads as a circle. */
   private val OffMinDots = 10
+
+  /** How far the cross of unreachable lights reaches from its center, each way, as a fraction of the emblem's size. */
+  private val CrossRatio = 10.0 / 72
+
+  /** The width of the strokes of the cross of unreachable lights, as a fraction of the size of the emblem. */
+  private val CrossWidthRatio = 4.0 / 72
+
+  /** The narrowest the strokes of the cross may be, so it stays visible in small emblems. */
+  private val CrossMinWidth = 1.5
 
   /** The emoji icons that have been read, by name, so each file is only read once. */
   private val Emojis = TrieMap.empty[String, EmojiIcon]

@@ -165,6 +165,13 @@
     -fx-stroke-dash-array: 6 5;
 }
 
+/* The cross in the middle of the swatch of unreachable lights. Its width is set in code. */
+/*noinspection CssUnknownProperty*/
+.themed .swatch-cross {
+    -fx-stroke: -wl-muted;
+    -fx-stroke-line-cap: round;
+}
+
 /*
  * A scene icon, on a scene button or in an emblem: a full-color emoji. The soft shadow below it lifts it off the
  * background like a sticker, and outlines pale emoji, such as Snowy Sky's cloud, against a white background.

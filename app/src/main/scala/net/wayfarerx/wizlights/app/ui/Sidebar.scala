@@ -167,13 +167,23 @@ final class Sidebar(
   private[ui] def show(tab: TabBar.Tab): Unit =
     tabs.select(tab)
 
+  /** Returns the lights selected in the selected tab: the only one selected, or every light in the selected items. */
+  private[ui] def targets: Seq[Light] =
+    (selectedLight.value.toSeq ++ selectedLights.value).distinctBy(_.macAddress)
+
+  /** True if anything is selected in the selected tab, even if it holds no lights. */
+  private[ui] def hasSelection: Boolean =
+    active.selectedNodes.nonEmpty
+
   /**
-   * Captures the state of every light whose status is known, with the names the user gave them.
+   * Captures the state of the lights selected in the selected tab, or of every light if nothing is selected there, with
+   * the names the user gave them. Lights whose status isn't known are left out.
    *
    * @return The snapshot of the lights.
    */
   private[ui] def snapshot: Snapshot =
-    Snapshot.of(devices.lights.values, macAddress => preferences.name(Member.LightMember(macAddress).key))
+    val captured = if hasSelection then targets else devices.lights.values
+    Snapshot.of(captured, macAddress => preferences.name(Member.LightMember(macAddress).key))
 
   /** Returns every light that has been seen or the settings describe, by MAC address. */
   private[ui] def lights: Map[MacAddress, Light] =

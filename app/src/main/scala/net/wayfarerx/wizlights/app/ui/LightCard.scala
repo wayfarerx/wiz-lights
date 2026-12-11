@@ -20,14 +20,16 @@ package ui
 import scala.collection.mutable
 
 import javafx.animation.PauseTransition
+import javafx.geometry.Orientation
 import javafx.scene.input.MouseEvent
+import javafx.scene.layout as jfxsl
 import javafx.util.Duration as FxDuration
 
 import scalafx.geometry.{Insets, Pos}
 import scalafx.scene.{Cursor, Node}
 import scalafx.scene.control.{Button, ContentDisplay, Label, Slider, Tooltip}
 import scalafx.scene.input.MouseButton
-import scalafx.scene.layout.{HBox, Priority, Region, StackPane, TilePane, VBox}
+import scalafx.scene.layout.{HBox, Pane, Priority, Region, StackPane, TilePane, VBox}
 import scalafx.scene.text.TextAlignment
 
 import model.{Brightness, Color, Light, MacAddress, Scene, Signal, Speed, Status, Temperature, Update}
@@ -38,10 +40,10 @@ import Emblem.{Selection, agreed, sceneIcon, selectionOf}
  *
  * The card's nodes are built once, and [[show]] updates them in place. At the top, a swatch shows roughly what the
  * lights look like, or, while every light that is on shows the same scene, that scene's icon in the colors of its
- * button, next to a heading, a toggle that switches them on and off, and, for a single light, its signal
- * strength. Below a divider, the brightness and the mode tabs show and set the lights' brightness, white light, custom
- * color, static scene or dynamic scene and its speed. Choosing a mode on one tab resets the others right away, so only
- * the chosen mode is ever shown as selected.
+ * button, next to a heading, a toggle that switches them on and off, and their signal strength, which is the average of
+ * the reachable lights' when there are several. Below a divider, the brightness and the mode tabs show and set the
+ * lights' brightness, white light, custom color, static scene or dynamic scene and its speed. Choosing a mode on one
+ * tab resets the others right away, so only the chosen mode is ever shown as selected.
  *
  * When the lights disagree, each part of the card shows a value only if every light that is on agrees on it, and is
  * otherwise mixed: a slider shows a dash, no scene button appears pressed and the color editor shows plain white. The
@@ -173,13 +175,14 @@ final class LightCard(
         children = Seq(
           TabBar.body(whiteTab, temperatureRow),
           TabBar.body(colorTab, colorEditor),
-          TabBar.body(staticTab,
-            column(StaticGroups.map((title, scenes) => sceneGroup(title, scenes.map(sceneButtons)))*)),
-          TabBar.body(dynamicTab, column(speedRow, sceneGrid(ShownDynamic.map(sceneButtons))))
+          TabBar.body(staticTab, centered(StaticGroups.map(_._2.size).max,
+            column(StaticGroups.map((title, scenes) => sceneGroup(title, scenes.map(sceneButtons)))*))),
+          TabBar.body(dynamicTab,
+            column(speedRow, centered(ShownDynamic.size, sceneGrid(ShownDynamic.map(sceneButtons)))))
         )
     )
 
-  /** The bars that show the signal strength of a single light, weakest first. */
+  /** The bars that show the signal strength of the lights, weakest first. */
   private val signalBars = (1 to 3).map: level =>
     new Region:
       minWidth = scaled(5)
@@ -187,7 +190,7 @@ final class LightCard(
       minHeight = scaled(4 + level * 4)
       maxHeight = scaled(4 + level * 4)
 
-  /** The row of signal bars, which is only shown for a single light. */
+  /** The row of signal bars. */
   private val signal = new HBox:
     spacing = scaled(2)
     alignment = Pos.BottomCenter
@@ -243,8 +246,7 @@ final class LightCard(
     lights = shown.distinctBy(_.macAddress)
     heading.text = title
     val single = lights.sizeIs == 1
-    signal.visible = single
-    if single then showSignal(lights.head.signal)
+    showSignal(if single then lights.head.signal else averageSignal(lights))
     showStatus(lights.flatMap(_.status), single, switched)
 
   /**
@@ -370,7 +372,7 @@ final class LightCard(
   private def showStatus(statuses: Seq[Status], single: Boolean, switched: Boolean): Unit =
     val enabled = statuses.collect { case on: Status.Enabled => on }
     val on = enabled.nonEmpty
-    emblem.showSwatch(statuses)
+    emblem.showSwatch(lights)
     badge.visible = statuses.isEmpty
     toggle.visible = statuses.nonEmpty
     toggle.alignment = if on then Pos.CenterRight else Pos.CenterLeft
@@ -413,10 +415,7 @@ final class LightCard(
    * @param strength The signal strength, if known.
    */
   private def showSignal(strength: Option[Signal]): Unit =
-    val lit = strength.fold(0):
-      case Signal.Good => 3
-      case Signal.Fair => 2
-      case Signal.Poor => 1
+    val lit = strength.fold(0)(barsOf)
     val style = strength.fold("signal-off")(known => s"signal-${known.toString.toLowerCase}")
     signalBars.zipWithIndex.foreach: (bar, index) =>
       Theme.restyle(bar, "signal-bar", if index < lit then style else "signal-off")
@@ -475,6 +474,33 @@ object LightCard:
    */
   private def alphabetical[S <: Scene](scenes: Seq[S]): Seq[S] =
     scenes.sortBy(_.name.toLowerCase)
+
+  /**
+   * Returns how many signal bars a signal strength lights.
+   *
+   * @param strength The signal strength.
+   * @return The number of bars, from one to three.
+   */
+  private def barsOf(strength: Signal): Int = strength match
+    case Signal.Good => 3
+    case Signal.Fair => 2
+    case Signal.Poor => 1
+
+  /**
+   * Returns the average signal strength of lights, to the nearest bar, with halves rounded up.
+   *
+   * Lights that are unreachable are left out, because the signal strength they last reported is out of date, as are
+   * lights whose signal strength isn't known.
+   *
+   * @param lights The lights.
+   * @return The average signal strength, or none if there is nothing to average.
+   */
+  private def averageSignal(lights: Seq[Light]): Option[Signal] =
+    val bars = lights.filter(_.status.isDefined).flatMap(_.signal).map(barsOf)
+    if bars.isEmpty then None
+    else
+      val average = (bars.sum.toDouble / bars.size).round.toInt
+      Signal.values.find(barsOf(_) == average)
 
   /** The width and height of the square tile of a scene button. */
   private val TileSize = Theme.scaled(104)
@@ -742,13 +768,76 @@ object LightCard:
       children = Seq(Theme.styled("group-heading", heading), sceneGrid(buttons))
 
   /**
-   * Lays out scene buttons in a grid of equally sized cells that wraps to the available width.
+   * Centers grids of scene buttons as a single block, as described by [[SceneBlock]].
+   *
+   * @param most    The number of buttons in the largest grid.
+   * @param content The node that holds the grids.
+   * @return The centered block.
+   */
+  private def centered(most: Int, content: Node): Pane =
+    new Pane(SceneBlock(most, content.delegate))
+
+  /**
+   * Centers a node that holds grids of scene buttons, making it exactly as wide as the columns that fit.
+   *
+   * The grids can then start every row at the left, without the space left over beside the last column pushing them off
+   * center. Every grid in the node has the same columns, so they line up with each other and with their headings.
+   *
+   * @param most    The number of buttons in the largest grid, which is the most columns the node is given.
+   * @param content The node to center.
+   */
+  private final class SceneBlock(most: Int, content: javafx.scene.Node) extends jfxsl.Pane(content):
+
+    /* The height depends on how many columns fit. */
+    override def getContentBias: Orientation = Orientation.HORIZONTAL
+
+    /* Leave room for at least one column. */
+    override protected def computeMinWidth(height: Double): Double = widthOf(1)
+
+    /* Prefer the width the content prefers. */
+    override protected def computePrefWidth(height: Double): Double = content.prefWidth(-1)
+
+    /* Never cut off the content. */
+    override protected def computeMinHeight(width: Double): Double = computePrefHeight(width)
+
+    /* Use the height of the content at the width it will be given. */
+    override protected def computePrefHeight(width: Double): Double =
+      content.prefHeight(blockWidth(if width < 0 then prefWidth(-1) else width))
+
+    /* Center the content. */
+    override protected def layoutChildren(): Unit =
+      val width = blockWidth(getWidth)
+      content.resizeRelocate(snapPositionX(math.max(0.0, (getWidth - width) / 2)), 0, width, getHeight)
+
+    /**
+     * Returns the width of the columns that fit in a width.
+     *
+     * @param available The width available.
+     * @return The width of as many columns as fit, but at least one and no more than the largest grid can fill.
+     */
+    private def blockWidth(available: Double): Double =
+      val gap = snapSpaceX(Theme.Spacing)
+      widthOf(((available + gap) / (snapSizeX(TileSize) + gap)).toInt.min(most).max(1))
+
+    /**
+     * Returns the width of a number of columns.
+     *
+     * @param columns The number of columns.
+     * @return The width of the columns and the gaps between them.
+     */
+    private def widthOf(columns: Int): Double =
+      snapSizeX(columns * snapSizeX(TileSize) + (columns - 1) * snapSpaceX(Theme.Spacing))
+
+  /**
+   * Lays out scene buttons in a grid of equally sized cells that wraps to the available width. Its
+   * rows start at the left, and [[centered]] centers the grid as a whole.
    *
    * @param buttons The scene buttons, in order.
    * @return The grid.
    */
   private def sceneGrid(buttons: Seq[Button]): TilePane =
     new TilePane:
+      alignment = Pos.TopLeft
       hgap = Theme.Spacing
       vgap = Theme.Spacing
       prefTileWidth = TileSize

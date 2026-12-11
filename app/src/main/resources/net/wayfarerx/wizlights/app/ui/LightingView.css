@@ -34,12 +34,6 @@
     -fx-font-size: 1em;
 }
 
-/* Rooms and virtual groups, at the top of the tree. */
-/*noinspection CssInvalidPseudoSelector*/
-.light-tree .tree-cell:top-level {
-    -fx-font-weight: bold;
-}
-
 /*noinspection CssInvalidPseudoSelector*/
 .light-tree .tree-cell:filled:hover {
     -fx-background-color: -wl-hover;
