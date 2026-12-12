@@ -82,13 +82,15 @@ object Settings:
 
   /**
    * The file that holds the settings by default: `WiZ Lights/settings.properties` in the user's application support
-   * directory on macOS, and `.wx-wiz-lights.properties` in the user's home directory elsewhere.
+   * directory on macOS or in the user's roaming application data directory (`%APPDATA%`) on Windows, and
+   * `.wx-wiz-lights.properties` in the user's home directory elsewhere.
    */
   def DefaultFile: Path =
-    val home = java.lang.System.getProperty("user.home")
-    if java.lang.System.getProperty("os.name", "").startsWith("Mac") then
-      Paths.get(home, "Library", "Application Support", "WiZ Lights", "settings.properties")
-    else Paths.get(home, ".wx-wiz-lights.properties")
+    if OperatingSystem.isMacOS then
+      OperatingSystem.home.resolve(Paths.get("Library", "Application Support", "WiZ Lights", "settings.properties"))
+    else if OperatingSystem.isWindows then
+      OperatingSystem.roamingAppData.resolve(Paths.get("WiZ Lights", "settings.properties"))
+    else OperatingSystem.home.resolve(".wx-wiz-lights.properties")
 
   /** The comment written at the top of the file. */
   private val Comment =

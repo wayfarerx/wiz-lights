@@ -45,3 +45,7 @@ build/
 
 ### Scala ###
 .bsp/
+
+### sbt ###
+# Machine-specific settings, such as app / jpackageWinSignCommand.
+local.sbt

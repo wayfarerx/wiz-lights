@@ -97,8 +97,14 @@ lazy val AppJavaOptions = Seq(
 /**
  * The project that defines the desktop application.
  *
- * `app/jpackageAppImage` builds `WiZ Lights.app` and `app/jpackageDmg` builds a disk image that holds it, both under
- * `app/target/jpackage`. They run on macOS and target the architecture of the JDK that runs sbt.
+ * `app/jpackageAppImage` builds the application under `app/target/jpackage/image`: `WiZ Lights.app` on macOS, or a
+ * `WiZ Lights` directory with `WiZ Lights.exe` on Windows. `app/jpackageDmg` builds a disk image that holds it on macOS,
+ * and `app/jpackageMsi` an installer for it on Windows, which needs the WiX Toolset on the `PATH`. Each runs on its own
+ * operating system and targets the architecture of the JDK that runs sbt.
+ *
+ * The Windows launcher and installer are signed if `app / jpackageWinSignCommand` is set, for example in a `local.sbt`
+ * that git ignores, to a command such as `Seq("signtool", "sign", "/fd", "SHA256", …)` that the file's path is
+ * appended to.
  */
 lazy val app = (project in file("app"))
   .enablePlugins(JPackagePlugin)
@@ -111,7 +117,10 @@ lazy val app = (project in file("app"))
     jpackageVendor := "wayfarerx.net",
     jpackageCopyright := "Copyright (c) 2026 wayfarerx.net",
     jpackageDescription := "Controls WiZ Connected lights on the local network.",
-    jpackageIcon := jpackageResources.value / "wiz-lights.icns",
+    jpackageIconName := "wiz-lights",
+    // The upgrade code identifies the application to Windows Installer, so that each version replaces the last.
+    // Never change it.
+    jpackageWinUpgradeUuid := "a6e7b12b-0085-4053-88c5-f690d78eb0f4",
     run / javaOptions ++= AppJavaOptions,
     jpackageJavaOptions := AppJavaOptions,
     Compile / resourceGenerators += Def.task {

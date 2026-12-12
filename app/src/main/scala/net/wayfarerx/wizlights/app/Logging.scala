@@ -25,8 +25,8 @@ import java.nio.file.{Files, Path, Paths}
 import zio.{IO, LogLevel, Runtime, Scope, UIO, URIO, ZIO, ZLayer, ZLogger}
 
 /**
- * Sends the application's output to a log file when it runs as a packaged macOS application, where its standard output
- * and error go nowhere.
+ * Sends the application's output to a log file when it runs as a packaged macOS or Windows application, where its
+ * standard output and error go nowhere.
  *
  * While the log file is open, it replaces ZIO's console logger and receives everything written to `System.out` and
  * `System.err`, such as JavaFX warnings and uncaught exceptions. The previous run's log is kept next to it.
@@ -34,12 +34,17 @@ import zio.{IO, LogLevel, Runtime, Scope, UIO, URIO, ZIO, ZLayer, ZLogger}
 object Logging:
 
   /**
-   * The file to log to by default: `WiZ Lights/wiz-lights.log` in the user's logs directory when the application was
-   * packaged by jpackage and runs on macOS, and none otherwise.
+   * The file to log to by default when the application was packaged by jpackage: `WiZ Lights/wiz-lights.log` in the
+   * user's logs directory on macOS, or `WiZ Lights\Logs\wiz-lights.log` in the user's local application data directory
+   * (`%LOCALAPPDATA%`) on Windows. There is none otherwise.
    */
   def DefaultFile: Option[Path] =
-    Option.when(isPackaged && isMacOS):
-      Paths.get(java.lang.System.getProperty("user.home"), "Library", "Logs", "WiZ Lights", "wiz-lights.log")
+    if !isPackaged then None
+    else if OperatingSystem.isMacOS then
+      Some(OperatingSystem.home.resolve(Paths.get("Library", "Logs", "WiZ Lights", "wiz-lights.log")))
+    else if OperatingSystem.isWindows then
+      Some(OperatingSystem.localAppData.resolve(Paths.get("WiZ Lights", "Logs", "wiz-lights.log")))
+    else None
 
   /**
    * A layer that logs to a file while it is in use, for use as the application's bootstrap.
@@ -54,9 +59,6 @@ object Logging:
 
   /** True if the application was launched by a jpackage launcher, which sets this property. */
   private def isPackaged: Boolean = java.lang.System.getProperty("jpackage.app-path") != null
-
-  /** True if the application is running on macOS. */
-  private def isMacOS: Boolean = java.lang.System.getProperty("os.name", "").startsWith("Mac")
 
   /**
    * Sends ZIO's log and the standard streams to a file until the scope closes.

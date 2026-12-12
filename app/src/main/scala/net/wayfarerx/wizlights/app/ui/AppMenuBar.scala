@@ -26,7 +26,7 @@ import model.{MacAddress, Update}
 /**
  * The application's menu bar, which macOS shows at the top of the screen.
  *
- *  - **File**: New Group (⌘N), New Group from Selection (⌃⌘N), Load… (⌘O), Save… (⌘S) and Close Window (⌘W). Load
+ *  - **File**: New Group (⌘N), New Group from Selection (⌃⌘N, or Ctrl+Shift+N elsewhere), Load… (⌘O), Save… (⌘S) and Close Window (⌘W). Load
  *    and Save apply and save the state of the lights in `.wiz-lights` files, through [[SnapshotFiles]]. Save only
  *    saves the selection in the selected tab, if there is one, and is then labeled Save Selection…. Closing the window
  *    quits the application. macOS adds the application menu, with Hide and Quit (⌘Q).
@@ -60,9 +60,14 @@ private[app] final class AppMenuBar(
   /** File ▸ New Group. */
   private val newGroup = item("New Group", "Shortcut+N")(sidebar.groups.createEmptyGroup())
 
-  /** File ▸ New Group from Selection. */
-  private val newGroupFromSelection =
-    item("New Group from Selection", "Ctrl+Shortcut+N")(sidebar.active.createGroupFromSelection())
+  /**
+   * File ▸ New Group from Selection. Shortcut is Ctrl outside macOS, where Ctrl+Shortcut+N would be New Group's Ctrl+N,
+   * so Shift is used there instead.
+   */
+  private val newGroupFromSelection = item(
+    "New Group from Selection",
+    if OperatingSystem.isMacOS then "Ctrl+Shortcut+N" else "Shift+Shortcut+N"
+  )(sidebar.active.createGroupFromSelection())
 
   /** Saves and loads the state of the lights. */
   private val files = SnapshotFiles(sidebar, changes)
