@@ -160,7 +160,7 @@ object Main extends ZIOAppDefault:
         catch case NonFatal(thrown) => callback(ZIO.fail(thrown))
 
   /**
-   * Shows the main window on the JavaFX thread, completing when it is closed.
+   * Shows the main window on the JavaFX thread, in the appearance the user prefers, completing when it is closed.
    *
    * @param sidebar The sidebar of lights to show.
    * @param changes Called on the JavaFX thread with each change the user makes to a light.
@@ -171,6 +171,7 @@ object Main extends ZIOAppDefault:
         try
           val stage = mainWindow(sidebar, changes)
           stage.onHidden = _ => callback(ZIO.unit)
+          sidebar.prepare(stage.scene.value)
           stage.show()
         catch case NonFatal(thrown) => callback(ZIO.fail(thrown))
 

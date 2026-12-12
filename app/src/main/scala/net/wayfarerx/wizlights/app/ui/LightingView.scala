@@ -732,7 +732,7 @@ object LightingView:
     alert.setHeaderText(header)
     alert.setContentText(content)
     alert.getButtonTypes.setAll(confirmation, jfxsc.ButtonType.CANCEL)
-    owner.foreach(window => alert.initOwner(window))
+    Theme.dress(alert, owner)
     alert.showAndWait().toScala.contains(confirmation)
 
   /**

@@ -1,5 +1,5 @@
 ThisBuild / organization := "net.wayfarerx"
-ThisBuild / version := "1.2.0"
+ThisBuild / version := "1.3.0"
 ThisBuild / scalaVersion := "3.10.1"
 
 // Dependencies of the cross-built API are settings, because `%%%` picks the JVM or Scala.js build of each for the project

@@ -56,6 +56,6 @@ private[ui] object AboutDialog:
     dialog.setHeaderText((Name +: version.toSeq).mkString("\n"))
     dialog.setContentText(Seq("description", "copyright").flatMap(Details.get).mkString("\n\n"))
     dialog.getDialogPane.getButtonTypes.add(jfxsc.ButtonType.OK)
-    owner.foreach(window => dialog.initOwner(window))
+    Theme.dress(dialog, owner)
     dialog.showAndWait()
     ()

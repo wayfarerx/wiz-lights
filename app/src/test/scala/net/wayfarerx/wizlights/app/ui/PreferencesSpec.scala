@@ -134,6 +134,23 @@ object PreferencesSpec extends ZIOSpecDefault:
         notified() == 2
       )
     ,
+    test("stores the appearance, unless it is the system's"):
+      val (preferences, saved, notified) = recording()
+      val initial = preferences.appearance
+      val chosen = Seq(Appearance.Dark, Appearance.Dark, Appearance.Light, Appearance.System).map: appearance =>
+        preferences.setAppearance(appearance)
+        preferences.appearance
+      assertTrue(
+        initial == Appearance.System,
+        chosen == Seq(Appearance.Dark, Appearance.Dark, Appearance.Light, Appearance.System),
+        saved.toSeq == Seq("appearance" -> Some("dark"), "appearance" -> Some("light"), "appearance" -> None),
+        notified() == 3
+      )
+    ,
+    test("loads the appearance, and follows the system if it isn't understood"):
+      val loaded = Seq("light", "dark", "sepia").map(stored => recording(Map("appearance" -> stored))._1.appearance)
+      assertTrue(loaded == Seq(Appearance.Light, Appearance.Dark, Appearance.System))
+    ,
     test("renames items, but never removes a group's name"):
       val (preferences, saved, notified) = recording(Map("virtual-1" -> "Upstairs"))
       preferences.rename("room-1", Some("Kitchen"))

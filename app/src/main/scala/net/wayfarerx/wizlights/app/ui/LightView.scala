@@ -111,7 +111,9 @@ class LightView(
       dialog.resizable = false
       dialog.scene = new scalafx.scene.Scene(view)
       dialog.scene.value.setOnKeyPressed(event => if event.getCode == KeyCode.Escape.delegate then dialog.hide())
-      Option(scene.value).flatMap(owner => Option(owner.getWindow)) match
+      val window = Option(scene.value).flatMap(owner => Option(owner.getWindow))
+      Appearance.prepare(dialog.scene.value, Appearance.schemeOf(window))
+      window match
         case Some(owner) =>
           dialog.initOwner(owner)
           dialog.initModality(Modality.WindowModal)

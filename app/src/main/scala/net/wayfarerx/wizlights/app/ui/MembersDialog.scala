@@ -87,7 +87,7 @@ private[ui] object MembersDialog:
     dialog.setResizable(true)
     dialog.getDialogPane.getButtonTypes.addAll(jfxsc.ButtonType.OK, jfxsc.ButtonType.CANCEL)
     dialog.getDialogPane.setContent(tree)
-    owner.foreach(window => dialog.initOwner(window))
+    Theme.dress(dialog, owner)
     dialog.showAndWait().toScala
       .filter(_ == jfxsc.ButtonType.OK)
       .map(_ => checks.collect { case (member, check) if check.isSelected => member }.toSeq)

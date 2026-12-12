@@ -19,6 +19,9 @@ package ui
 
 import scala.jdk.CollectionConverters.*
 
+import javafx.scene.control as jfxsc
+import javafx.stage.Window
+
 import scalafx.geometry.Pos
 import scalafx.scene.Node
 import scalafx.scene.control.Label
@@ -32,7 +35,8 @@ import model.MacAddress
  * The layout, styles and colors shared by the views.
  *
  * A themed view has the [[StyleClass]] style class and loads the [[Stylesheet]] before its own stylesheet, which
- * gives it the shared color tokens and field styles.
+ * gives it the shared color tokens and field styles. The stylesheet has a light and a dark palette, and JavaFX applies
+ * the one the window's [[Appearance]] calls for, so nothing else in code depends on which is in use.
  *
  * Sizes are relative to the platform's default font, so the layout grows with the text when the user asks for larger
  * text. Sizes in code are written in pixels at the [[DesignFontSize]] and passed through [[scaled]], and sizes in the
@@ -107,6 +111,20 @@ private[app] object Theme:
       styleClass += "placeholder"
       managed <== visible
       children = Seq(styled("placeholder-title", title), styled("placeholder-text", text))
+
+  /**
+   * Themes a dialog, makes it belong to a window and gives it the window's [[Appearance]]. Every dialog must be dressed before it is shown, because JavaFX's
+   * own dialog styles don't follow the operating system's color scheme.
+   *
+   * @param dialog The dialog to theme.
+   * @param owner  The window the dialog belongs to, if any.
+   */
+  def dress(dialog: jfxsc.Dialog[?], owner: Option[Window]): Unit =
+    val pane = dialog.getDialogPane
+    pane.getStyleClass.add(StyleClass)
+    pane.getStylesheets.add(Stylesheet)
+    owner.foreach(window => dialog.initOwner(window))
+    Appearance.prepare(pane.getScene, Appearance.schemeOf(owner))
 
   /**
    * Replaces the style classes of a node, but only if they differ from the ones it has.

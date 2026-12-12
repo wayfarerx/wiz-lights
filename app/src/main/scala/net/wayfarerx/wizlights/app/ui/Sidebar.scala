@@ -35,11 +35,12 @@ import VirtualGroup.Member
  * revealed in the Groups tab and renamed.
  *
  * The selection properties follow the tree in the selected tab, as described by [[LightingView]]. Names and virtual
- * groups are shared by both tabs, and every change to them is passed to `onChange` so it can be saved.
+ * groups are shared by both tabs, and every change to them is passed to `onChange` so it can be saved. So is the
+ * appearance the user chooses, which every window of the application follows from when the sidebar is created.
  *
  * This view is not thread-safe: like any other node, it must only be used on the JavaFX application thread.
  *
- * @param settings  The names, virtual groups and light locations to start with, by key.
+ * @param settings  The names, virtual groups, light locations and appearance to start with, by key.
  * @param onChange  Called with the key of each setting that changes and its new value, or none if it was removed.
  * @param onRefresh Called when the user asks to look for lights on the network again.
  */
@@ -49,8 +50,8 @@ final class Sidebar(
   onRefresh: () => Unit
 ) extends VBox:
 
-  /** The names and virtual groups shared by the tabs. */
-  private val preferences = Preferences(settings, onChange)
+  /** The names and virtual groups shared by the tabs, and the appearance of the application. */
+  private[ui] val preferences = Preferences(settings, onChange)
 
   /** The tab that shows the rooms, groups and lights on the network. */
   private[ui] val devicesTab = TabBar.Tab("Devices")
@@ -136,6 +137,7 @@ final class Sidebar(
   private val body = new StackPane:
     children = Seq(TabBar.body(devicesTab, devicesPane), TabBar.body(groupsTab, groupsPane))
 
+  Appearance.follow(preferences)
   placeholder.alignment = Pos.TopCenter
   placeholder.mouseTransparent = true
   placeholder.visible <== !groups.hasGroups
@@ -146,6 +148,14 @@ final class Sidebar(
   devicesTab.selected.onChange((_, _, on) => if on then follow(devices))
   groupsTab.selected.onChange((_, _, on) => if on then follow(groups))
   follow(devices)
+
+  /**
+   * Gets the scene of the main window ready to be shown in the appearance the user prefers, as [[Appearance]] describes.
+   *
+   * @param scene The scene of the main window, whose root must already be themed.
+   */
+  def prepare(scene: javafx.scene.Scene): Unit =
+    Appearance.prepare(scene, preferences.appearance.scheme)
 
   /**
    * Updates the lights in both tabs, and remembers where they are.

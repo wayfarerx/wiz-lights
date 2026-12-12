@@ -158,6 +158,6 @@ private object SnapshotFiles:
     shown.setTitle("WiZ Lights")
     shown.setHeaderText(header)
     shown.setContentText(content)
-    owner.foreach(window => shown.initOwner(window))
+    Theme.dress(shown, owner)
     shown.showAndWait()
     ()

@@ -23,12 +23,12 @@ import model.{Light, MacAddress}
 import VirtualGroup.Member
 
 /**
- * The names, virtual groups and light locations the user's settings hold, shared by the views that show and change
- * them.
+ * The names, virtual groups, light locations and appearance the user's settings hold, shared by the views that show and
+ * change them.
  *
  * They are held as settings by key: names under the keys described by [[LightingView]], virtual groups as described
- * by [[VirtualGroup]], and where each light was last seen as described by [[Placement]]. Every setting that changes
- * is passed to `onChange` so it can be saved, and then every listener added with [[onChanged]] is called once, so
+ * by [[VirtualGroup]], where each light was last seen as described by [[Placement]], and whether the application is
+ * light or dark as described by [[Appearance]]. Every setting that changes is passed to `onChange` so it can be saved, and then every listener added with [[onChanged]] is called once, so
  * each view can show the change.
  *
  * This class is not thread-safe: it must only be used on the JavaFX application thread.
@@ -60,6 +60,17 @@ private[ui] final class Preferences(initial: Map[String, String], onChange: (Str
    * @return The name stored under the key, if any.
    */
   def name(key: String): Option[String] = values.get(key)
+
+  /** Returns whether the application is light or dark. */
+  def appearance: Appearance = Appearance.from(values.get(Appearance.Key))
+
+  /**
+   * Changes whether the application is light or dark.
+   *
+   * @param chosen The new appearance.
+   */
+  def setAppearance(chosen: Appearance): Unit =
+    change(Map(Appearance.Key -> chosen.setting))
 
   /** Returns every virtual group, in order of their IDs. */
   def virtualGroups: Seq[VirtualGroup] = groups

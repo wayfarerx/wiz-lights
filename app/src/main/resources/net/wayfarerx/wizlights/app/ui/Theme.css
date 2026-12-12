@@ -6,19 +6,113 @@
  * strokes and shadows, stay in pixels.
  */
 
+/*
+ * The light palette. Every color that depends on the palette is a token defined here and again in the dark palette
+ * below, which must define the same tokens. Only colors that depict light, such as the tracks of the color sliders, are
+ * written out where they are used. ThemeSpec checks both palettes, so they must stay simple lists of tokens.
+ *
+ * -wl-accent is for text and outlines on a surface, and -wl-accent-fill is for fills with -wl-on-accent text on them.
+ */
 /*noinspection CssUnknownProperty*/
 .themed {
     -wl-background: #f3f4f7;
     -wl-surface: #ffffff;
+    -wl-surface-hover: #f7f8fa;
+    -wl-surface-active: #eef1fd;
     -wl-border: #e2e5eb;
     -wl-text: #1d2129;
     -wl-muted: #6b7280;
-    -wl-faint: #9aa1ad;
+    -wl-faint: #868e9b;
     -wl-accent: #4f6bed;
+    -wl-accent-fill: #4f6bed;
+    -wl-accent-fill-hover: #435dd6;
+    -wl-on-accent: #ffffff;
     -wl-hover: rgba(16, 24, 40, 0.05);
     -wl-selection: rgba(79, 107, 237, 0.14);
     -wl-selection-inactive: rgba(16, 24, 40, 0.08);
+    -wl-control-off: #dfe2e8;
+    -wl-control-off-border: #d3d7df;
+    -wl-control-on: #30a46c;
+    -wl-control-on-border: #2a9461;
+    -wl-danger: #b42318;
+    -wl-danger-surface: #fde8e8;
+    -wl-signal-good: #18794e;
+    -wl-signal-fair: #d98b06;
+    -wl-signal-poor: #b42318;
+    -wl-swatch-outline: rgba(0, 0, 0, 0.1);
+    -wl-track-outline: rgba(0, 0, 0, 0);
+    -wl-speed-track: linear-gradient(to right, #dfe2e8, #4f6bed);
+    -wl-scene-ink: #402a32;
+    -wl-halo: 0.22;
+    -wl-halo-hover: 0.4;
+    -wl-halo-active: 0.6;
+    -wl-card-shadow: rgba(16, 24, 40, 0.06);
+    -wl-menu-shadow: rgba(16, 24, 40, 0.16);
+    -wl-tooltip: #2a2f39;
+    -wl-tooltip-border: #2a2f39;
+    -wl-tooltip-text: #ffffff;
     -fx-font-family: "System";
+}
+
+/*
+ * The dark palette, which JavaFX applies while the user has chosen a dark appearance, or the operating system prefers
+ * one and the user hasn't chosen, even if that changes while the application is running. Shadows hardly show on dark backgrounds, so surfaces are lighter the higher they are.
+ *
+ * Every selector in a media rule must be a single style class. JavaFX 27 ignores the condition of a media rule for
+ * selectors with ancestors, such as ".themed .button", and so applies them in both palettes. ThemeSpec checks this.
+ */
+@media (prefers-color-scheme: dark) {
+    /*noinspection CssUnknownProperty*/
+    .themed {
+        -wl-background: #15171c;
+        -wl-surface: #1e2128;
+        -wl-surface-hover: #272b34;
+        -wl-surface-active: #272e4a;
+        -wl-border: #343944;
+        -wl-text: #e6e8ec;
+        -wl-muted: #9ba3b0;
+        -wl-faint: #7a8291;
+        -wl-accent: #8098ff;
+        -wl-accent-fill: #4f6bed;
+        -wl-accent-fill-hover: #435dd6;
+        -wl-on-accent: #ffffff;
+        -wl-hover: rgba(255, 255, 255, 0.06);
+        -wl-selection: rgba(128, 152, 255, 0.24);
+        -wl-selection-inactive: rgba(255, 255, 255, 0.1);
+        -wl-control-off: #414753;
+        -wl-control-off-border: #505765;
+        -wl-control-on: #30a46c;
+        -wl-control-on-border: #3cb67b;
+        -wl-danger: #ff9b91;
+        -wl-danger-surface: #46211f;
+        -wl-signal-good: #3dd68c;
+        -wl-signal-fair: #f5b13d;
+        -wl-signal-poor: #ff6b5e;
+        -wl-swatch-outline: rgba(255, 255, 255, 0.16);
+        -wl-track-outline: rgba(255, 255, 255, 0.16);
+        -wl-speed-track: linear-gradient(to right, #414753, #8098ff);
+        -wl-scene-ink: #cdb9ea;
+        -wl-halo: 0.32;
+        -wl-halo-hover: 0.5;
+        -wl-halo-active: 0.7;
+        -wl-card-shadow: rgba(0, 0, 0, 0.3);
+        -wl-menu-shadow: rgba(0, 0, 0, 0.5);
+        -wl-tooltip: #343944;
+        -wl-tooltip-border: #4a505d;
+        -wl-tooltip-text: #e6e8ec;
+    }
+
+    /* The colors JavaFX's own stylesheet derives the rest of its colors from, for the parts that aren't styled here. */
+    /*noinspection CssUnknownProperty*/
+    .themed {
+        -fx-base: #2b303a;
+        -fx-background: -wl-background;
+        -fx-control-inner-background: -wl-surface;
+        -fx-light-text-color: -wl-text;
+        -fx-accent: -wl-accent-fill;
+        -fx-focus-color: -wl-accent;
+        -fx-faint-focus-color: transparent;
+    }
 }
 
 .themed .field-label {
@@ -102,7 +196,7 @@
     -fx-border-color: -wl-border;
     -fx-border-radius: 0.6154em;
     -fx-padding: 0.3077em;
-    -fx-effect: dropshadow(gaussian, rgba(16, 24, 40, 0.16), 16, 0, 0, 4);
+    -fx-effect: dropshadow(gaussian, -wl-menu-shadow, 16, 0, 0, 4);
 }
 
 .themed .context-menu .menu-item {
@@ -118,12 +212,19 @@
 
 /*noinspection CssInvalidPseudoSelector*/
 .themed .context-menu .menu-item:focused {
-    -fx-background-color: -wl-accent;
+    -fx-background-color: -wl-accent-fill;
 }
 
 /*noinspection CssInvalidPseudoSelector*/
 .themed .context-menu .menu-item:focused .label {
-    -fx-text-fill: white;
+    -fx-text-fill: -wl-on-accent;
+}
+
+/* JavaFX fades disabled items too, which would leave them too faint to read. */
+/*noinspection CssUnknownProperty*/
+.themed .context-menu .menu-item:disabled,
+.themed .context-menu .menu-item:disabled .label {
+    -fx-opacity: 1;
 }
 
 .themed .context-menu .menu-item:disabled .label {
@@ -136,7 +237,7 @@
 
 /*noinspection CssInvalidPseudoSelector*/
 .themed .context-menu .menu:focused > .right-container > .arrow {
-    -fx-background-color: white;
+    -fx-background-color: -wl-on-accent;
 }
 
 .themed .context-menu .separator {
@@ -154,7 +255,7 @@
 /* The swatch of an emblem, which shows roughly what lights look like. Its fill is set in code. */
 /*noinspection CssUnknownProperty*/
 .themed .swatch {
-    -fx-stroke: rgba(0, 0, 0, 0.08);
+    -fx-stroke: -wl-swatch-outline;
     -fx-stroke-width: 1;
 }
 
@@ -174,9 +275,158 @@
 
 /*
  * A scene icon, on a scene button or in an emblem: a full-color emoji. The soft shadow below it lifts it off the
- * background like a sticker, and outlines pale emoji, such as Snowy Sky's cloud, against a white background.
+ * background like a sticker, and outlines pale emoji, such as Snowy Sky's cloud, against a white background. On a dark
+ * background it is a pale rim instead, which outlines the dark parts of emoji, such as tree trunks.
  */
 /*noinspection CssUnknownProperty*/
-.themed .scene-icon {
+.scene-icon {
     -fx-effect: dropshadow(gaussian, rgba(16, 24, 40, 0.28), 3, 0, 0, 1);
+}
+
+@media (prefers-color-scheme: dark) {
+    /*noinspection CssUnknownProperty*/
+    .scene-icon {
+        -fx-effect: dropshadow(gaussian, rgba(255, 255, 255, 0.4), 3, 0.2, 0, 0);
+    }
+}
+
+/*
+ * The shapes of an emoji that is dark all over, which only Rhythm's musical notes are, and which a rim can't rescue.
+ */
+/*noinspection CssUnknownProperty*/
+.themed .scene-ink {
+    -fx-fill: -wl-scene-ink;
+}
+
+/* Tooltips, which take their styles from the root of their window's scene, like right-click menus. */
+.themed .tooltip {
+    -fx-background-color: -wl-tooltip;
+    -fx-background-radius: 0.4615em;
+    -fx-border-color: -wl-tooltip-border;
+    -fx-border-radius: 0.4615em;
+    -fx-text-fill: -wl-tooltip-text;
+    -fx-effect: dropshadow(gaussian, -wl-menu-shadow, 10, 0, 0, 3);
+}
+
+/* Scroll bars, which are thin and only stand out when they are used. */
+.themed .scroll-bar {
+    -fx-background-color: transparent;
+    -fx-padding: 0.1538em;
+}
+
+.themed .scroll-bar .thumb {
+    -fx-background-color: -wl-control-off;
+    -fx-background-radius: 0.6154em;
+    -fx-background-insets: 0;
+}
+
+/*noinspection CssInvalidPseudoSelector*/
+.themed .scroll-bar .thumb:hover,
+.themed .scroll-bar .thumb:pressed {
+    -fx-background-color: -wl-faint;
+}
+
+.themed .scroll-bar .increment-button,
+.themed .scroll-bar .decrement-button {
+    -fx-padding: 0;
+    -fx-background-color: transparent;
+}
+
+.themed .scroll-bar .increment-arrow,
+.themed .scroll-bar .decrement-arrow {
+    -fx-padding: 0;
+}
+
+/* The menu bar, which is only inside the window where there is no system menu bar, as on Windows. */
+@media (prefers-color-scheme: dark) {
+    .menu-bar {
+        -fx-background-color: -wl-border, -wl-surface;
+        -fx-background-insets: 0, 0 0 1 0;
+    }
+}
+
+/* Check boxes, such as those in the list of a group's members. */
+/*noinspection CssInvalidPseudoSelector*/
+.themed .check-box > .box,
+.themed .check-box:focused > .box {
+    -fx-background-color: -wl-faint, -wl-surface;
+    -fx-background-insets: 0, 1;
+    -fx-background-radius: 0.3077em, 0.2308em;
+}
+
+/*noinspection CssInvalidPseudoSelector*/
+.themed .check-box:selected > .box {
+    -fx-background-color: -wl-accent-fill, -wl-accent-fill;
+}
+
+/*noinspection CssInvalidPseudoSelector*/
+.themed .check-box:selected > .box > .mark {
+    -fx-background-color: -wl-on-accent;
+    -fx-background-insets: 0;
+}
+
+/* Dialogs, whose panes are themed by Theme.dress. */
+.themed.dialog-pane {
+    -fx-background-color: -wl-surface;
+}
+
+/*noinspection CssInvalidPseudoSelector*/
+.themed.dialog-pane:header .header-panel {
+    -fx-background-color: -wl-surface;
+    -fx-border-color: -wl-border;
+    -fx-border-width: 0 0 1 0;
+}
+
+/*noinspection CssInvalidPseudoSelector*/
+.themed.dialog-pane:header .header-panel .label {
+    -fx-font-size: 1.1538em;
+    -fx-font-weight: bold;
+    -fx-text-fill: -wl-text;
+}
+
+.themed.dialog-pane > .content.label {
+    -fx-text-fill: -wl-text;
+}
+
+.themed.dialog-pane > .button-bar .button {
+    -fx-background-color: -wl-border, -wl-surface;
+    -fx-background-insets: 0, 1;
+    -fx-background-radius: 0.4615em, 0.3846em;
+    -fx-padding: 0.4615em 1.0769em;
+    -fx-text-fill: -wl-text;
+}
+
+.themed.dialog-pane > .button-bar .button:hover {
+    -fx-background-color: -wl-border, -wl-surface-hover;
+}
+
+/*noinspection CssInvalidPseudoSelector*/
+.themed.dialog-pane > .button-bar .button:default {
+    -fx-background-color: -wl-accent-fill, -wl-accent-fill;
+    -fx-text-fill: -wl-on-accent;
+}
+
+/*noinspection CssInvalidPseudoSelector*/
+.themed.dialog-pane > .button-bar .button:default:hover,
+.themed.dialog-pane > .button-bar .button:default:armed {
+    -fx-background-color: -wl-accent-fill-hover, -wl-accent-fill-hover;
+}
+
+/* The focused button is ringed, with a gap between the ring and the button so it shows around the default button. */
+/*noinspection CssInvalidPseudoSelector*/
+.themed.dialog-pane > .button-bar .button:focused {
+    -fx-background-color: -wl-accent, -wl-surface, -wl-border, -wl-surface;
+    -fx-background-insets: -3, -1.5, 0, 1;
+    -fx-background-radius: 0.6923em, 0.5769em, 0.4615em, 0.3846em;
+}
+
+/*noinspection CssInvalidPseudoSelector*/
+.themed.dialog-pane > .button-bar .button:default:focused {
+    -fx-background-color: -wl-accent, -wl-surface, -wl-accent-fill, -wl-accent-fill;
+}
+
+/*noinspection CssInvalidPseudoSelector*/
+.themed.dialog-pane > .button-bar .button:default:focused:hover,
+.themed.dialog-pane > .button-bar .button:default:focused:armed {
+    -fx-background-color: -wl-accent, -wl-surface, -wl-accent-fill-hover, -wl-accent-fill-hover;
 }

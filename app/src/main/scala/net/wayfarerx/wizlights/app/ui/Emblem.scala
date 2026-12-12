@@ -170,6 +170,9 @@ object Emblem:
   /** The size of an emoji on a halo, as a fraction of the size of the halo. */
   private val HaloEmojiRatio = 0.7
 
+  /** The brightness below which a color is hard to see on a dark background. */
+  private val DarkBrightness = 0.3
+
   /** The color of the halo of a scene whose colors aren't known: the accent color. */
   private val HaloDefault = Paint.web("#4f6bed")
 
@@ -400,6 +403,8 @@ object Emblem:
    * Creates the shapes of a Fluent Emoji Flat icon, scaled to a size.
    *
    * The shapes are scaled inside a group, so the group's bounds are the scaled bounds and layouts place it correctly.
+   * If all of them are dark, they have the `scene-ink` style class, which fills them with a
+   * color that shows on the background.
    *
    * @param name The name of the icon, as used in its file name.
    * @param size The width and height of the icon.
@@ -418,6 +423,7 @@ object Emblem:
         val disc = jfxs.Circle(x, y, radius)
         disc.setFill(Paint.web(fill))
         disc
+    if icon.dark then shapes.foreach(_.getStyleClass.add("scene-ink"))
     val scaled = Group(shapes*)
     scaled.getTransforms.add(jfxt.Scale(size / icon.viewBox, size / icon.viewBox, 0, 0))
     Group(scaled)
@@ -464,6 +470,9 @@ object Emblem:
    */
   private enum Glyph:
 
+    /** The shape's fill color. */
+    def fill: String
+
     /**
      * A path.
      *
@@ -489,7 +498,10 @@ object Emblem:
    * @param viewBox The width and height of the square its shapes are drawn in.
    * @param glyphs  Its shapes, in drawing order.
    */
-  private final case class EmojiIcon(viewBox: Double, glyphs: Seq[Glyph])
+  private final case class EmojiIcon(viewBox: Double, glyphs: Seq[Glyph]):
+
+    /** True if every shape is too dark to see on a dark background. */
+    val dark: Boolean = glyphs.forall(glyph => Paint.web(glyph.fill).brightness < DarkBrightness)
 
   /**
    * Returns the value that every one of some values agrees on.

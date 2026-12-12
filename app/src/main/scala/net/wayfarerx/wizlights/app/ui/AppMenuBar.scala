@@ -33,8 +33,9 @@ import model.{MacAddress, Update}
  *  - **Edit**: Undo, Redo, Cut, Copy, Paste, Delete and Select All act on the text field being typed in, such as a name
  *    being edited. Otherwise, Delete removes the selection in the Groups tab and Select All selects every item in the
  *    selected tab. Deselect All (⇧⌘A) and Rename act on the selected tab.
- *  - **View**: the Devices (⌘1) and Groups (⌘2) tabs, Expand All and Collapse All in the selected tab, and Refresh
- *    (⌘R), which looks for lights on the network again.
+ *  - **View**: the Devices (⌘1) and Groups (⌘2) tabs, Expand All and Collapse All in the selected tab, System, Light and
+ *    Dark, which make the application look the way the operating system prefers, light or dark, and Refresh (⌘R), which
+ *    looks for lights on the network again.
  *  - **Lights**: Turn On and Turn Off the selected lights, Show Device Details (⌘I) of the selected light, and Forget
  *    the selected unavailable lights.
  *  - **Group**: Add to Group, Edit Members…, Remove from Group and Delete Group…, as in the right-click menus.
@@ -127,6 +128,13 @@ private[app] final class AppMenuBar(
   /** View ▸ Collapse All. */
   private val collapseAll = item("Collapse All")(sidebar.active.expandAll(false))
 
+  /** The appearances in the View menu, only one of which is selected. */
+  private val appearances = jfxsc.ToggleGroup()
+
+  /** View ▸ System, Light and Dark, with the appearance each chooses. */
+  private val appearanceItems = Appearance.values.toSeq.map: appearance =>
+    appearance -> radio(appearance.label)(sidebar.preferences.setAppearance(appearance))
+
   /** View ▸ Refresh. */
   private val refresh = item("Refresh", "Shortcut+R")(sidebar.refresh())
 
@@ -167,11 +175,17 @@ private[app] final class AppMenuBar(
   addToGroup.setMnemonicParsing(false)
   devicesTab.setToggleGroup(tabs)
   groupsTab.setToggleGroup(tabs)
+  appearanceItems.foreach((_, choice) => choice.setToggleGroup(appearances))
   setUseSystemMenuBar(true)
   getMenus.setAll(
     menu("File", newGroup, newGroupFromSelection, separator, loadFile, saveFile, separator, closeWindow),
     menu("Edit", undo, redo, separator, cut, copy, paste, delete, separator, selectAll, deselectAll, separator, rename),
-    menu("View", devicesTab, groupsTab, separator, expandAll, collapseAll, separator, refresh),
+    menu(
+      "View",
+      Seq(devicesTab, groupsTab, separator, expandAll, collapseAll, separator)
+        ++ appearanceItems.map(_._2)
+        ++ Seq(separator, refresh)*
+    ),
     menu("Lights", turnOn, turnOff, separator, deviceDetails, separator, forget),
     menu("Group", addToGroup, editMembers, removeFromGroup, deleteGroup),
     menu("Window", minimize, zoom),
@@ -215,6 +229,7 @@ private[app] final class AppMenuBar(
     newGroupFromSelection.setDisable(view.selectedDeviceMembers.isEmpty)
     devicesTab.setSelected(!showingGroups)
     groupsTab.setSelected(showingGroups)
+    appearanceItems.foreach((appearance, choice) => choice.setSelected(appearance == sidebar.preferences.appearance))
     val reachable = sidebar.targets.exists(_.status.isDefined)
     turnOn.setDisable(!reachable)
     turnOff.setDisable(!reachable)
@@ -273,11 +288,11 @@ private object AppMenuBar:
    * Creates a menu item that is one of a set of choices.
    *
    * @param text        The text of the item, which is shown as it is.
-   * @param accelerator The shortcut that chooses the item, in the form `KeyCombination` parses.
+   * @param accelerator The shortcut that chooses the item, in the form `KeyCombination` parses, if any.
    * @param action      What the item does.
    * @return The menu item.
    */
-  private def radio(text: String, accelerator: String)(action: => Unit): jfxsc.RadioMenuItem =
+  private def radio(text: String, accelerator: String = "")(action: => Unit): jfxsc.RadioMenuItem =
     configure(jfxsc.RadioMenuItem(text), accelerator, action)
 
   /**

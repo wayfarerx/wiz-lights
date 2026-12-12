@@ -11,7 +11,7 @@
     -fx-border-color: -wl-border;
     -fx-border-radius: 0.9231em;
     -fx-padding: 1.5385em;
-    -fx-effect: dropshadow(gaussian, rgba(16, 24, 40, 0.06), 12, 0, 0, 2);
+    -fx-effect: dropshadow(gaussian, -wl-card-shadow, 12, 0, 0, 2);
 }
 
 .light-card .title {
@@ -37,8 +37,8 @@
 }
 
 .light-card .badge-unreachable {
-    -fx-background-color: #fde8e8;
-    -fx-text-fill: #b42318;
+    -fx-background-color: -wl-danger-surface;
+    -fx-text-fill: -wl-danger;
 }
 
 .light-card .toggle {
@@ -49,13 +49,13 @@
 }
 
 .light-card .toggle-on {
-    -fx-background-color: #30a46c;
-    -fx-border-color: #2a9461;
+    -fx-background-color: -wl-control-on;
+    -fx-border-color: -wl-control-on-border;
 }
 
 .light-card .toggle-off {
-    -fx-background-color: #dfe2e8;
-    -fx-border-color: #d3d7df;
+    -fx-background-color: -wl-control-off;
+    -fx-border-color: -wl-control-off-border;
 }
 
 .light-card .toggle-thumb {
@@ -84,32 +84,32 @@
 }
 
 .light-card .scene-button:hover {
-    -fx-background-color: #f7f8fa;
+    -fx-background-color: -wl-surface-hover;
 }
 
 .light-card .scene-button-active,
 .light-card .scene-button-active:hover {
-    -fx-background-color: #eef1fd;
+    -fx-background-color: -wl-surface-active;
     -fx-border-color: -wl-accent;
 }
 
 /*
  * The halo of a scene's colors behind its emoji, which is faint until the button is hovered, and strongest on the
- * scene the lights show.
+ * scene the lights show. Translucent colors look fainter on a dark background, so the dark palette's are stronger.
  */
 /*noinspection CssUnknownProperty*/
 .light-card .scene-halo {
-    -fx-opacity: 0.22;
+    -fx-opacity: -wl-halo;
 }
 
 /*noinspection CssUnknownProperty*/
 .light-card .scene-button:hover .scene-halo {
-    -fx-opacity: 0.4;
+    -fx-opacity: -wl-halo-hover;
 }
 
 /*noinspection CssUnknownProperty*/
 .light-card .scene-button-active .scene-halo {
-    -fx-opacity: 0.6;
+    -fx-opacity: -wl-halo-active;
 }
 
 .light-card .scene-button-active .scene-name {
@@ -119,7 +119,7 @@
 
 /*noinspection CssUnknownProperty*/
 .light-card .color-preview {
-    -fx-stroke: rgba(0, 0, 0, 0.12);
+    -fx-stroke: -wl-swatch-outline;
     -fx-stroke-width: 1;
 }
 
@@ -135,6 +135,8 @@
     -fx-pref-height: 0.6154em;
     -fx-background-insets: 0;
     -fx-background-radius: 0.3077em;
+    -fx-border-color: -wl-track-outline;
+    -fx-border-radius: 0.3077em;
 }
 
 .light-card .color-slider-red > .track {
@@ -165,9 +167,9 @@
     -fx-background-color: linear-gradient(to right, #ff9329, #fff4e5, #c9e2ff);
 }
 
-/* The accent is written out rather than looked up as -wl-accent, which CSS checkers reject inside a gradient. */
+/* The whole gradient is a token, because CSS checkers reject tokens inside a gradient. */
 .light-card .level-speed > .track {
-    -fx-background-color: linear-gradient(to right, #dfe2e8, #4f6bed);
+    -fx-background-color: -wl-speed-track;
 }
 
 .light-card .color-slider > .thumb {
@@ -198,17 +200,17 @@
 }
 
 .light-card .signal-good {
-    -fx-background-color: #18794e;
+    -fx-background-color: -wl-signal-good;
 }
 
 .light-card .signal-fair {
-    -fx-background-color: #d98b06;
+    -fx-background-color: -wl-signal-fair;
 }
 
 .light-card .signal-poor {
-    -fx-background-color: #b42318;
+    -fx-background-color: -wl-signal-poor;
 }
 
 .light-card .signal-off {
-    -fx-background-color: #dfe2e8;
+    -fx-background-color: -wl-control-off;
 }
